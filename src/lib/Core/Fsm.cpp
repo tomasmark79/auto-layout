@@ -63,8 +63,7 @@ namespace autolayout::core {
   }
 
   bool CoreFsm::isBoundaryDelimiter(std::string_view utf8) noexcept {
-    return utf8 == " " || utf8 == "." || utf8 == "," || utf8 == "!" || utf8 == "?" ||
-           utf8 == ":" || utf8 == ";";
+    return utf8 == " " || utf8 == "\t";
   }
 
   void CoreFsm::refreshIndicator(std::uint64_t nowSeconds, bool &changed) {
@@ -181,17 +180,42 @@ namespace autolayout::core {
 
     if (isBoundaryDelimiter(ev.utf8)) {
       const std::vector<std::string> recentWords = buffer_.words();
-      const std::string token = buffer_.commitToken();
-      if (token.empty()) {
+      std::string rawToken = buffer_.commitToken();
+      if (rawToken.empty()) {
         state_ = FsmState::Idle;
         return result;
+      }
+
+      std::string token = rawToken;
+      std::string delimiter = ev.utf8;
+
+      // Preserve technical tokens (URLs, paths, versions, flags) intact.
+      // For regular words, strip trailing sentence punctuation (but keep ';'
+      // inside words because ';' maps to 'ů' on czenglish).
+      if (!ContextGuard::isTechnicalToken(rawToken)) {
+        std::string trailingPunct;
+        while (!token.empty()) {
+          const char last = token.back();
+          if (last == '.' || last == ',' || last == '!' || last == '?' || last == ':' ||
+              last == ')') {
+            trailingPunct.insert(trailingPunct.begin(), last);
+            token.pop_back();
+          } else {
+            break;
+          }
+        }
+        if (!trailingPunct.empty() && !token.empty()) {
+          delimiter = trailingPunct + ev.utf8;
+        } else {
+          token = rawToken;
+        }
       }
 
       protocol::DecisionEvent decision;
       decision.txId = nextTxId_++;
       decision.generationId = buffer_.generationId();
       decision.token = token;
-      decision.delimiter = ev.utf8;
+      decision.delimiter = delimiter;
       decision.activeLayout = indicator_.activeLayout;
       decision.targetLayout = indicator_.activeLayout;
       decision.mode = config_.mode;

@@ -3,9 +3,146 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <fstream>
 #include <unordered_map>
 
+#if defined(__unix__)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 namespace autolayout::core {
+
+  class SortedFileIndex {
+  public:
+    ~SortedFileIndex() {
+#if defined(__unix__)
+      if (mapped_ != nullptr && size_ > 0) {
+        ::munmap(const_cast<char *>(mapped_), size_);
+      }
+#endif
+    }
+
+    SortedFileIndex(const SortedFileIndex &) = delete;
+    SortedFileIndex &operator=(const SortedFileIndex &) = delete;
+    SortedFileIndex(SortedFileIndex &&) = delete;
+    SortedFileIndex &operator=(SortedFileIndex &&) = delete;
+
+    [[nodiscard]] static std::shared_ptr<SortedFileIndex> open(const std::filesystem::path &path) {
+      if (!std::filesystem::is_regular_file(path)) {
+        return nullptr;
+      }
+
+      auto idx = std::shared_ptr<SortedFileIndex>(new SortedFileIndex());
+#if defined(__unix__)
+      const int fd = ::open(path.c_str(), O_RDONLY);
+      if (fd < 0) {
+        return nullptr;
+      }
+      struct stat st {};
+      if (::fstat(fd, &st) != 0 || st.st_size <= 0) {
+        ::close(fd);
+        return nullptr;
+      }
+      const auto fileSize = static_cast<std::size_t>(st.st_size);
+      void *addr = ::mmap(nullptr, fileSize, PROT_READ, MAP_PRIVATE, fd, 0);
+      ::close(fd);
+      if (addr == MAP_FAILED) {
+        return nullptr;
+      }
+      idx->mapped_ = static_cast<const char *>(addr);
+      idx->size_ = fileSize;
+      return idx;
+#else
+      std::ifstream file(path, std::ios::binary | std::ios::ate);
+      if (!file.is_open()) {
+        return nullptr;
+      }
+      const auto pos = file.tellg();
+      if (pos <= 0) {
+        return nullptr;
+      }
+      idx->buffer_.resize(static_cast<std::size_t>(pos));
+      file.seekg(0, std::ios::beg);
+      file.read(idx->buffer_.data(), pos);
+      idx->mapped_ = idx->buffer_.data();
+      idx->size_ = idx->buffer_.size();
+      return idx;
+#endif
+    }
+
+    [[nodiscard]] bool contains(std::string_view key) const noexcept {
+      return findLine(key, false).has_value();
+    }
+
+    [[nodiscard]] std::optional<std::string_view> findTsv(std::string_view key) const noexcept {
+      const auto line = findLine(key, true);
+      if (!line.has_value()) {
+        return std::nullopt;
+      }
+      const auto tab = line->find('\t');
+      if (tab == std::string_view::npos || tab + 1 >= line->size()) {
+        return std::nullopt;
+      }
+      return line->substr(tab + 1);
+    }
+
+  private:
+    SortedFileIndex() = default;
+
+    [[nodiscard]] std::optional<std::string_view> findLine(std::string_view key,
+                                                           bool isTsv) const noexcept {
+      if (mapped_ == nullptr || size_ == 0 || key.empty()) {
+        return std::nullopt;
+      }
+
+      std::size_t lo = 0;
+      std::size_t hi = size_;
+      while (lo < hi) {
+        const std::size_t mid = lo + (hi - lo) / 2;
+
+        std::size_t lineStart = mid;
+        while (lineStart > lo && mapped_[lineStart - 1] != '\n') {
+          --lineStart;
+        }
+        std::size_t lineEnd = mid;
+        while (lineEnd < hi && mapped_[lineEnd] != '\n') {
+          ++lineEnd;
+        }
+
+        std::size_t contentEnd = lineEnd;
+        if (contentEnd > lineStart && mapped_[contentEnd - 1] == '\r') {
+          --contentEnd;
+        }
+
+        const std::string_view line(mapped_ + lineStart, contentEnd - lineStart);
+        std::string_view lineKey = line;
+        if (isTsv) {
+          if (const auto tab = line.find('\t'); tab != std::string_view::npos) {
+            lineKey = line.substr(0, tab);
+          }
+        }
+
+        if (lineKey == key) {
+          return line;
+        }
+        if (lineKey < key) {
+          lo = (lineEnd < hi) ? (lineEnd + 1) : hi;
+        } else {
+          hi = lineStart;
+        }
+      }
+      return std::nullopt;
+    }
+
+    const char *mapped_{nullptr};
+    std::size_t size_{0};
+#if !defined(__unix__)
+    std::vector<char> buffer_;
+#endif
+  };
 
   namespace {
 
@@ -261,6 +398,76 @@ namespace autolayout::core {
     return data;
   }
 
+  void LexiconData::mergeDictDirectory(const std::filesystem::path &dictDir) {
+    if (!std::filesystem::is_directory(dictDir)) {
+      return;
+    }
+
+    czAsciiToDiacFile = SortedFileIndex::open(dictDir / "cz_ascii_to_diacritics.tsv");
+    czAmbiguousFile = SortedFileIndex::open(dictDir / "cz_ambiguous_ascii.txt");
+    czPlainFile = SortedFileIndex::open(dictDir / "cz_plain.txt");
+    czDiacriticFile = SortedFileIndex::open(dictDir / "cz_diacritic_words.txt");
+    enWordsFile = SortedFileIndex::open(dictDir / "en_words.txt");
+
+    externalEntryCount = 0;
+    const auto statsPath = dictDir / "stats.json";
+    if (std::filesystem::is_regular_file(statsPath)) {
+      std::ifstream statsFile(statsPath);
+      if (statsFile.is_open()) {
+        nlohmann::json stats;
+        statsFile >> stats;
+        externalEntryCount += stats.value("cz_ascii_to_diacritics", std::size_t{0});
+        externalEntryCount += stats.value("cz_ambiguous_ascii", std::size_t{0});
+        externalEntryCount += stats.value("cz_plain", std::size_t{0});
+        externalEntryCount += stats.value("cz_diacritic_words", std::size_t{0});
+        externalEntryCount += stats.value("en_words", std::size_t{0});
+      }
+    }
+  }
+
+  std::size_t LexiconData::totalEntryCount() const noexcept {
+    return enCommon.size() + czAsciiToDiacritics.size() + czCommonPlain.size() +
+           czDiacriticWords.size() + externalEntryCount;
+  }
+
+  std::optional<std::string> LexiconData::findCzDiacritic(std::string_view lowerAscii) const {
+    if (const auto it = czAsciiToDiacritics.find(std::string(lowerAscii));
+        it != czAsciiToDiacritics.end()) {
+      return it->second;
+    }
+    if (czAsciiToDiacFile) {
+      if (const auto sv = czAsciiToDiacFile->findTsv(lowerAscii); sv.has_value()) {
+        return std::string(*sv);
+      }
+    }
+    return std::nullopt;
+  }
+
+  bool LexiconData::isCzPlain(std::string_view lowerAscii) const {
+    if (czCommonPlain.contains(std::string(lowerAscii))) {
+      return true;
+    }
+    return czPlainFile && czPlainFile->contains(lowerAscii);
+  }
+
+  bool LexiconData::isCzAmbiguousAscii(std::string_view lowerAscii) const {
+    return czAmbiguousFile && czAmbiguousFile->contains(lowerAscii);
+  }
+
+  bool LexiconData::isCzDiacriticWord(std::string_view lowerUtf8) const {
+    if (czDiacriticWords.contains(std::string(lowerUtf8))) {
+      return true;
+    }
+    return czDiacriticFile && czDiacriticFile->contains(lowerUtf8);
+  }
+
+  bool LexiconData::isEnWord(std::string_view lowerAscii) const {
+    if (enCommon.contains(std::string(lowerAscii))) {
+      return true;
+    }
+    return enWordsFile && enWordsFile->contains(lowerAscii);
+  }
+
   LanguageLayoutEstimator::LanguageLayoutEstimator(LayoutMap layoutMap, std::string enLayout,
                                                    LexiconData lexicon)
       : layoutMap_(std::move(layoutMap)), enLayout_(std::move(enLayout)),
@@ -288,13 +495,14 @@ namespace autolayout::core {
       }
       return 1.0;
     }
-    if (lexicon_.czAsciiToDiacritics.contains(lower) || lexicon_.czCommonPlain.contains(lower)) {
+    if (lexicon_.findCzDiacritic(lower).has_value() || lexicon_.isCzPlain(lower) ||
+        lexicon_.isCzAmbiguousAscii(lower)) {
       if (outIsCzLexicon != nullptr) {
         *outIsCzLexicon = true;
       }
       return 1.0;
     }
-    if (lexicon_.enCommon.contains(lower)) {
+    if (lexicon_.isEnWord(lower)) {
       if (outIsEnLexicon != nullptr) {
         *outIsEnLexicon = true;
       }
@@ -321,7 +529,7 @@ namespace autolayout::core {
     bool prevIsCz = false;
     bool prevIsEn = false;
     if (!recentWords.empty()) {
-      scoreSingleWord(recentWords.back(), &prevIsCz, &prevIsEn);
+      (void)scoreSingleWord(recentWords.back(), &prevIsCz, &prevIsEn);
     }
 
     // 1) Numeric/symbol mismatch typed on Czech layout (e.g. ťěšč -> 1234, č04 -> 404).
@@ -346,15 +554,14 @@ namespace autolayout::core {
       if (mappedLocal != token && hasNoDigitsOrBrackets(mappedLocal)) {
         const std::string lowerMapped = toLowerUtf8Czech(mappedLocal);
         const std::string strippedMapped = stripCzechDiacritics(lowerMapped);
-        const bool inExactCzDict = lexicon_.czDiacriticWords.contains(lowerMapped);
-        const auto asciiIt = lexicon_.czAsciiToDiacritics.find(strippedMapped);
-        const bool inCzDict = inExactCzDict || asciiIt != lexicon_.czAsciiToDiacritics.end();
+        const bool inExactCzDict = lexicon_.isCzDiacriticWord(lowerMapped);
+        const auto asciiResolved = lexicon_.findCzDiacritic(strippedMapped);
+        const bool inCzDict = inExactCzDict || asciiResolved.has_value();
         const bool longEnoughCzWord =
             countCodepoints(lowerMapped) >= 3 && containsCzechDiacritic(lowerMapped);
         if (inCzDict || longEnoughCzWord) {
           const std::string resolved =
-              (!inExactCzDict && asciiIt != lexicon_.czAsciiToDiacritics.end()) ? asciiIt->second
-                                                                               : lowerMapped;
+              (!inExactCzDict && asciiResolved.has_value()) ? *asciiResolved : lowerMapped;
           res.detectedLang = protocol::Language::Cz;
           res.czScore = inCzDict ? 0.95 : 0.86;
           res.enScore = 0.0;
@@ -379,22 +586,26 @@ namespace autolayout::core {
 
     // 4) Lexicon scoring (lowercase ASCII).
     bool matchedLexicon = false;
-    if (const auto it = lexicon_.czAsciiToDiacritics.find(lowerRaw);
-        it != lexicon_.czAsciiToDiacritics.end()) {
+    if (const auto diac = lexicon_.findCzDiacritic(lowerRaw); diac.has_value()) {
       res.czScore += 1.0;
       matchedLexicon = true;
       res.reasonFeatures.emplace_back("cz_diacritics_lexicon");
-      const std::string candidate = preserveCase(token, it->second);
+      const std::string candidate = preserveCase(token, *diac);
       if (candidate != token) {
         res.plannedEdit = candidate;
       }
     }
-    if (!matchedLexicon && lexicon_.czCommonPlain.contains(lowerRaw)) {
+    if (!matchedLexicon && lexicon_.isCzAmbiguousAscii(lowerRaw)) {
+      res.czScore += 0.85;
+      matchedLexicon = true;
+      res.reasonFeatures.emplace_back("cz_ambiguous_lexicon");
+    }
+    if (!matchedLexicon && lexicon_.isCzPlain(lowerRaw)) {
       res.czScore += 0.85;
       matchedLexicon = true;
       res.reasonFeatures.emplace_back("cz_plain_lexicon");
     }
-    if (lexicon_.enCommon.contains(lowerRaw)) {
+    if (lexicon_.isEnWord(lowerRaw)) {
       res.enScore += 1.0;
       matchedLexicon = true;
       res.reasonFeatures.emplace_back("en_lexicon");

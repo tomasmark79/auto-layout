@@ -1,6 +1,7 @@
 #include <AutoLayoutLib/Core/Estimator.hpp>
 #include <AutoLayoutLib/Core/Fsm.hpp>
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -192,4 +193,108 @@ TEST(EstimatorAndShadowTest, PerformanceSanity) {
                              std::chrono::steady_clock::now() - start)
                              .count();
   EXPECT_LT(elapsedMs, 50);
+}
+
+TEST(EstimatorAndShadowTest, TokenizerPreservesCzenglishSemicolonAndUrls) {
+  DaemonConfig cfg;
+  cfg.mode = OperationMode::Shadow;
+  CoreFsm fsm(cfg, loadAssetEstimator());
+  fsm.onFocusChanged({"notes", "Notes", ContentPurpose::Normal});
+
+  const auto decisions = feedWords(fsm, {"Ahoj,", "k;n", "https://example.cz/test"});
+  ASSERT_EQ(decisions.size(), 3U);
+
+  EXPECT_EQ(decisions[0].token, "Ahoj");
+  EXPECT_EQ(decisions[0].delimiter, ", ");
+
+  EXPECT_EQ(decisions[1].token, "k;n");
+  ASSERT_TRUE(decisions[1].plannedEdit.has_value());
+  EXPECT_EQ(*decisions[1].plannedEdit, "kůň");
+  EXPECT_EQ(decisions[1].targetLayout, "cze");
+
+  EXPECT_EQ(decisions[2].token, "https://example.cz/test");
+  EXPECT_EQ(decisions[2].guardVerdict, GuardVerdict::BlockTechnicalToken);
+  EXPECT_FALSE(decisions[2].plannedEdit.has_value());
+}
+
+TEST(EstimatorAndShadowTest, FullHunspellDictionaryCoverage) {
+  const char *dictDir = std::getenv("AUTO_LAYOUT_DICT_DIR");
+  if (dictDir == nullptr || dictDir[0] == '\0') {
+    GTEST_SKIP() << "AUTO_LAYOUT_DICT_DIR not set";
+  }
+
+  const std::string layoutPath =
+      std::string(AUTO_LAYOUT_SOURCE_DIR) + "/assets/layouts/czenglish.json";
+  const std::string lexPath =
+      std::string(AUTO_LAYOUT_SOURCE_DIR) + "/assets/lang/cz_en_lexicon.json";
+
+  std::ifstream layoutFile(layoutPath);
+  ASSERT_TRUE(layoutFile.is_open());
+  nlohmann::json layoutJson;
+  layoutFile >> layoutJson;
+
+  std::ifstream lexFile(lexPath);
+  ASSERT_TRUE(lexFile.is_open());
+  nlohmann::json lexJson;
+  lexFile >> lexJson;
+
+  auto lexicon = LexiconData::fromJson(lexJson);
+  const auto loadStart = std::chrono::steady_clock::now();
+  lexicon.mergeDictDirectory(dictDir);
+  const auto loadMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - loadStart)
+                          .count();
+  EXPECT_LT(loadMs, 200);
+  EXPECT_GT(lexicon.totalEntryCount(), 100000U);
+
+  LanguageLayoutEstimator est(LayoutMap::fromJson(layoutJson), "us", std::move(lexicon));
+
+  const auto kureci = est.evaluate("Kureci", {}, "us", Language::Unknown);
+  EXPECT_EQ(kureci.detectedLang, Language::Cz);
+  ASSERT_TRUE(kureci.plannedEdit.has_value());
+  EXPECT_EQ(*kureci.plannedEdit, "Kuřecí");
+
+  const auto nozka = est.evaluate("nozka", {}, "us", Language::Cz);
+  EXPECT_EQ(nozka.detectedLang, Language::Cz);
+  ASSERT_TRUE(nozka.plannedEdit.has_value());
+  EXPECT_EQ(*nozka.plannedEdit, "nožka");
+
+  // "konicka" is a Czech homograph (konická / koníčka): detect CZ without guessing wrong edit.
+  const auto konicka = est.evaluate("konicka", {}, "us", Language::Cz);
+  EXPECT_EQ(konicka.detectedLang, Language::Cz);
+  EXPECT_FALSE(konicka.plannedEdit.has_value());
+
+  const auto rolka = est.evaluate("rolka", {}, "us", Language::Cz);
+  EXPECT_FALSE(rolka.plannedEdit.has_value());
+  EXPECT_NE(rolka.detectedLang, Language::En);
+
+  const auto okno = est.evaluate("okno", {}, "us", Language::Cz);
+  EXPECT_EQ(okno.detectedLang, Language::Cz);
+  EXPECT_FALSE(okno.plannedEdit.has_value());
+
+  const auto cilime = est.evaluate("c9l9me", {}, "us", Language::Unknown);
+  EXPECT_EQ(cilime.detectedLang, Language::Cz);
+  ASSERT_TRUE(cilime.plannedEdit.has_value());
+  EXPECT_EQ(*cilime.plannedEdit, "cílíme");
+  EXPECT_EQ(cilime.targetLayout, "cze");
+  EXPECT_TRUE(cilime.shouldSwitchLayout);
+
+  const auto kolibrik = est.evaluate("kolib59k", {}, "us", Language::Unknown);
+  EXPECT_EQ(kolibrik.detectedLang, Language::Cz);
+  ASSERT_TRUE(kolibrik.plannedEdit.has_value());
+  EXPECT_EQ(*kolibrik.plannedEdit, "kolibřík");
+  EXPECT_EQ(kolibrik.targetLayout, "cze");
+  EXPECT_TRUE(kolibrik.shouldSwitchLayout);
+
+  // Pure English sentence stays free of false switches.
+  DaemonConfig cfg;
+  cfg.mode = OperationMode::Shadow;
+  CoreFsm fsm(cfg, std::move(est));
+  fsm.onFocusChanged({"notes", "Notes", ContentPurpose::Normal});
+  const auto enDecisions =
+      feedWords(fsm, {"Please", "review", "this", "pull", "request", "before", "merge"});
+  for (const auto &d : enDecisions) {
+    EXPECT_EQ(d.targetLayout, "us") << "False switch on word: " << d.token;
+    EXPECT_FALSE(d.plannedEdit.has_value()) << "False edit on word: " << d.token;
+  }
 }

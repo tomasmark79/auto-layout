@@ -3,6 +3,9 @@
 #include "AutoLayoutLib/Core/LayoutMap.hpp"
 #include "AutoLayoutLib/Protocol/Contracts.hpp"
 
+#include <cstddef>
+#include <filesystem>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -13,6 +16,8 @@
 
 namespace autolayout::core {
 
+  class SortedFileIndex;
+
   struct LexiconData {
     std::unordered_set<std::string> enCommon;
     std::unordered_map<std::string, std::string> czAsciiToDiacritics;
@@ -21,8 +26,27 @@ namespace autolayout::core {
     std::vector<std::string> czSuffixes;
     std::vector<std::string> enSuffixes;
 
+    // Optional zero-copy mmap-backed sorted dictionary files.
+    std::shared_ptr<const SortedFileIndex> czAsciiToDiacFile;
+    std::shared_ptr<const SortedFileIndex> czAmbiguousFile;
+    std::shared_ptr<const SortedFileIndex> czPlainFile;
+    std::shared_ptr<const SortedFileIndex> czDiacriticFile;
+    std::shared_ptr<const SortedFileIndex> enWordsFile;
+    std::size_t externalEntryCount{0};
+
     [[nodiscard]] static LexiconData fromJson(const nlohmann::json &json);
     [[nodiscard]] static LexiconData makeBuiltinMinimal();
+
+    /// Attaches generated Hunspell dictionary files from @p dictDir via zero-copy
+    /// mmap binary search. Curated in-memory entries always keep priority.
+    void mergeDictDirectory(const std::filesystem::path &dictDir);
+    [[nodiscard]] std::size_t totalEntryCount() const noexcept;
+
+    [[nodiscard]] std::optional<std::string> findCzDiacritic(std::string_view lowerAscii) const;
+    [[nodiscard]] bool isCzPlain(std::string_view lowerAscii) const;
+    [[nodiscard]] bool isCzAmbiguousAscii(std::string_view lowerAscii) const;
+    [[nodiscard]] bool isCzDiacriticWord(std::string_view lowerUtf8) const;
+    [[nodiscard]] bool isEnWord(std::string_view lowerAscii) const;
   };
 
   struct EstimationResult {

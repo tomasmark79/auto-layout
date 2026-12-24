@@ -23,6 +23,22 @@
         pkgsWasm = import nixpkgs-wasm { inherit system; };
         pkgsAarch64 = pkgs.pkgsCross.aarch64-multiplatform;
 
+        autoLayoutDicts = pkgs.runCommand "auto-layout-dicts" {
+          nativeBuildInputs = with pkgs; [
+            hunspell
+            python3
+          ];
+        } ''
+          mkdir -p "$out/share/auto-layout/dicts"
+          python3 ${../scripts/build-dicts.py} \
+            --cs-dic ${pkgs.hunspellDicts.cs_CZ}/share/hunspell/cs_CZ.dic \
+            --cs-aff ${pkgs.hunspellDicts.cs_CZ}/share/hunspell/cs_CZ.aff \
+            --en-dic ${pkgs.hunspellDicts.en_US}/share/hunspell/en_US.dic \
+            --en-aff ${pkgs.hunspellDicts.en_US}/share/hunspell/en_US.aff \
+            --unmunch ${pkgs.hunspell}/bin/unmunch \
+            --out-dir "$out/share/auto-layout/dicts"
+        '';
+
         projectPackage = pkgs.stdenv.mkDerivation {
           pname = "auto-layout";
           version = "0.0.1";
@@ -44,6 +60,11 @@
           mesonFlags = [
             "-Dbuild_tests=disabled"
           ];
+
+          postInstall = ''
+            mkdir -p "$out/share/auto-layout"
+            cp -r ${autoLayoutDicts}/share/auto-layout/dicts "$out/share/auto-layout/"
+          '';
 
           meta = with pkgs.lib; {
             description = "AutoLayout – C++ project template";
@@ -89,9 +110,16 @@
 
             gtest
             ccache
+
+            hunspell
+            hunspellDicts.cs_CZ
+            hunspellDicts.en_US
+            python3
+            autoLayoutDicts
           ];
 
           shellHook = ''
+            export AUTO_LAYOUT_DICT_DIR="${autoLayoutDicts}/share/auto-layout/dicts"
             # Export lib dirs so bundle-deps.sh can locate runtime .so files.
             export BUNDLE_LIB_DIRS=""
             for pkg in ${pkgs.fmt}; do

@@ -4,6 +4,7 @@
 #include <AutoLayoutLib/Core/LayoutMap.hpp>
 #include <AutoLayoutLib/Protocol/Contracts.hpp>
 #include <Utils/UtilsFactory.hpp>
+#include <cstdlib>
 #include <cxxopts.hpp>
 #include <filesystem>
 #include <fstream>
@@ -59,7 +60,23 @@ namespace {
     return std::nullopt;
   }
 
-  autolayout::core::LanguageLayoutEstimator
+  struct LoadedEstimator {
+    autolayout::core::LanguageLayoutEstimator estimator;
+    std::size_t lexiconEntries{0};
+    std::string dictSource;
+  };
+
+  std::string normalizeLayoutAlias(std::string_view raw) {
+    if (raw == "cz" || raw == "czenglish" || raw == "cze") {
+      return "cze";
+    }
+    if (raw == "en" || raw == "us") {
+      return "us";
+    }
+    return {};
+  }
+
+  LoadedEstimator
   loadEstimator(const std::shared_ptr<autolayout::assets::IAssetManager> &assetManager) {
     const std::string assetsDir = assetManager ? assetManager->getAssetsPath().string() : "assets";
 
@@ -73,8 +90,30 @@ namespace {
       lexicon = autolayout::core::LexiconData::fromJson(*lexJson);
     }
 
-    return autolayout::core::LanguageLayoutEstimator(autolayout::core::LayoutMap(layoutProfile),
-                                                     "us", std::move(lexicon));
+    std::string dictSource = "builtin";
+    std::vector<std::filesystem::path> dictCandidates;
+    if (const char *envDir = std::getenv("AUTO_LAYOUT_DICT_DIR"); envDir != nullptr && envDir[0] != '\0') {
+      dictCandidates.emplace_back(envDir);
+    }
+    dictCandidates.emplace_back(std::filesystem::path(assetsDir) / "dicts");
+    dictCandidates.emplace_back("/run/current-system/sw/share/auto-layout/dicts");
+
+    for (const auto &candidate : dictCandidates) {
+      if (std::filesystem::is_directory(candidate) &&
+          std::filesystem::exists(candidate / "cz_ascii_to_diacritics.tsv")) {
+        lexicon.mergeDictDirectory(candidate);
+        dictSource = candidate.string();
+        break;
+      }
+    }
+
+    const std::size_t totalEntries = lexicon.totalEntryCount();
+    return LoadedEstimator{
+        autolayout::core::LanguageLayoutEstimator(autolayout::core::LayoutMap(layoutProfile), "us",
+                                                  std::move(lexicon)),
+        totalEntries,
+        std::move(dictSource),
+    };
   }
 
   std::vector<autolayout::protocol::DecisionEvent> feedLine(autolayout::core::CoreFsm &fsm,
@@ -126,10 +165,12 @@ namespace {
     std::cout << '\n';
   }
 
-  int runShadowRepl(autolayout::core::CoreFsm &fsm) {
+  int runShadowRepl(autolayout::core::CoreFsm &fsm, std::size_t lexiconEntries,
+                    const std::string &dictSource) {
     using namespace autolayout::protocol;
     bool jsonMode = false;
     std::cout << "AutoLayout Shadow REPL (offline-only, read-only; no text is modified)\n"
+              << "Lexicon loaded: " << lexiconEntries << " entries (source: " << dictSource << ")\n"
               << "Commands: :layout <us|cze>, :focus <normal|password|terminal|code>, "
                  ":pause, :resume, :suppress <app>, :json, :status, :help, :quit\n";
 
@@ -180,8 +221,20 @@ namespace {
         continue;
       }
       if (line.rfind(":layout ", 0) == 0) {
-        fsm.onLayoutChanged(line.substr(8));
+        std::string rawLayout = line.substr(8);
+        while (!rawLayout.empty() && (rawLayout.back() == ' ' || rawLayout.back() == '\t')) {
+          rawLayout.pop_back();
+        }
+        const std::string normalized = normalizeLayoutAlias(rawLayout);
+        if (normalized.empty()) {
+          std::cout << "  unknown layout '" << rawLayout << "' (valid: us, cze / aliases: en, cz, czenglish)\n";
+          continue;
+        }
+        fsm.onLayoutChanged(normalized);
         std::cout << "  active_layout=" << fsm.indicator().activeLayout << '\n';
+        if (normalized == "cze") {
+          std::cout << "  note: typos like kolib59k / c9l9me happen when active_layout=us\n";
+        }
         continue;
       }
       if (line.rfind(":focus ", 0) == 0) {
@@ -349,11 +402,12 @@ int main(int argc, char **argv) {
                                 .logFilePath = "application.log",
                                 .colorOutput = false,
                                 .appPrefix = appName});
-      core::CoreFsm fsm(cfg, loadEstimator(ctx.assetManager));
+      auto loaded = loadEstimator(ctx.assetManager);
+      core::CoreFsm fsm(cfg, std::move(loaded.estimator));
       fsm.onFocusChanged({"cli", "Shadow Mode", protocol::ContentPurpose::Normal});
 
       if (shadowRepl) {
-        return runShadowRepl(fsm);
+        return runShadowRepl(fsm, loaded.lexiconEntries, loaded.dictSource);
       }
       return runReplay(fsm, result["replay"].as<std::string>());
     }
