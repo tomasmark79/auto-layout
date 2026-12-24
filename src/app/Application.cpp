@@ -628,6 +628,8 @@ int main(int argc, char **argv) {
                           "Interactive offline Shadow Mode REPL for testing typing decisions");
     options.add_options()("replay", "Replay text file (or '-' for stdin) in Shadow Mode as JSON",
                           cxxopts::value<std::string>());
+    options.add_options()("replay-layout", "Initial layout for --replay (us or cze)",
+                          cxxopts::value<std::string>()->default_value("us"));
     options.add_options()("shadow-umbriel",
                           "Live read-only Shadow Mode attached to Umbriel + evdev keyboards");
     options.add_options()("auto-umbriel",
@@ -708,6 +710,10 @@ int main(int argc, char **argv) {
       }
       if (shadowRepl) {
         return runShadowRepl(fsm, loaded.lexiconEntries, loaded.dictSource);
+      }
+      const std::string replayLayout = normalizeLayoutAlias(result["replay-layout"].as<std::string>());
+      if (!replayLayout.empty()) {
+        fsm.onLayoutChanged(replayLayout);
       }
       return runReplay(fsm, result["replay"].as<std::string>());
     }

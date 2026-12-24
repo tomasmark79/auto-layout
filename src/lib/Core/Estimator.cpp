@@ -544,7 +544,9 @@ namespace autolayout::core {
     const bool prevIsEn = (enContextCount > czContextCount);
 
     // 1) Numeric/symbol mismatch typed on Czech layout (e.g. ťěšč -> 1234, č04 -> 404).
-    if (activeLayout == czLayout && containsCzechDiacritic(token)) {
+    // Guard against real Czech words made solely of top-row diacritic letters (e.g. "šíří").
+    if (activeLayout == czLayout && containsCzechDiacritic(token) &&
+        !lexicon_.isCzDiacriticWord(lowerRaw)) {
       const std::string mappedUs = layoutMap_.mapLocalToUs(token);
       if (mappedUs != token && isAllDigitsOrAsciiPunct(mappedUs)) {
         res.detectedLang = protocol::Language::Unknown;
@@ -607,8 +609,11 @@ namespace autolayout::core {
 
     // 4) Lexicon scoring (lowercase ASCII).
     bool matchedLexicon = false;
+    bool isCuratedEn = lexicon_.enCommon.contains(lowerRaw);
+    bool isCuratedCz = lexicon_.czAsciiToDiacritics.contains(lowerRaw);
+
     if (const auto diac = lexicon_.findCzDiacritic(lowerRaw); diac.has_value()) {
-      res.czScore += 1.0;
+      res.czScore += isCuratedCz ? 1.15 : 0.90;
       matchedLexicon = true;
       res.reasonFeatures.emplace_back("cz_diacritics_lexicon");
       const std::string candidate = preserveCase(token, *diac);
@@ -626,7 +631,11 @@ namespace autolayout::core {
       matchedLexicon = true;
       res.reasonFeatures.emplace_back("cz_plain_lexicon");
     }
-    if (lexicon_.isEnWord(lowerRaw)) {
+    if (isCuratedEn) {
+      res.enScore += 1.15;
+      matchedLexicon = true;
+      res.reasonFeatures.emplace_back("en_lexicon");
+    } else if (lexicon_.isEnWord(lowerRaw)) {
       res.enScore += 1.0;
       matchedLexicon = true;
       res.reasonFeatures.emplace_back("en_lexicon");
@@ -679,6 +688,12 @@ namespace autolayout::core {
     } else {
       res.detectedLang = protocol::Language::Unknown;
       res.confidence = 0.0;
+    }
+
+    // Never propose a Czech diacritic edit when the final decision is not Czech
+    // (prevents bugs like "Because The" -> "Because Thé").
+    if (res.detectedLang != protocol::Language::Cz) {
+      res.plannedEdit.reset();
     }
 
     if (activeLayout == enLayout_ && res.detectedLang == protocol::Language::Cz) {
