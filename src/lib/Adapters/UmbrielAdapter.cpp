@@ -85,6 +85,7 @@ namespace autolayout::adapters {
           ctx.appId = win.value("app_id", "");
           ctx.windowTitle = win.value("title", "");
           ctx.purpose = classifyPurpose(ctx.appId);
+          ctx.windowId = win.value("id", "");
           out.focus = std::move(ctx);
           break;
         }
@@ -220,10 +221,12 @@ namespace autolayout::adapters {
           {
             std::lock_guard<std::mutex> lock(mutex_);
             if (focus_.appId != parsed.focus->appId ||
-                focus_.windowTitle != parsed.focus->windowTitle ||
+                focus_.windowId != parsed.focus->windowId ||
                 focus_.purpose != parsed.focus->purpose) {
               focus_ = *parsed.focus;
               changed = true;
+            } else {
+              focus_.windowTitle = parsed.focus->windowTitle;
             }
             cb = focusCallback_;
           }

@@ -162,3 +162,27 @@ TEST(FsmKillSwitchUndoTest, CursorMoveInvalidatesUndoWindow) {
   auto res = fsm.onControlCommand(undoCmd, 30);
   EXPECT_FALSE(res.undoneTx.has_value());
 }
+
+TEST(FsmKillSwitchUndoTest, TitleChangeInSameWindowDoesNotFlushBuffer) {
+  DaemonConfig cfg;
+  cfg.mode = OperationMode::Shadow;
+  CoreFsm fsm(cfg);
+  fsm.onFocusChanged({"com.vixalien.sticky", "J", ContentPurpose::Normal, "win-1"});
+
+  fsm.onKeyStroke(key("z"));
+  fsm.onFocusChanged({"com.vixalien.sticky", "Jz", ContentPurpose::Normal, "win-1"});
+  fsm.onKeyStroke(key("l"));
+  fsm.onFocusChanged({"com.vixalien.sticky", "Jzl", ContentPurpose::Normal, "win-1"});
+  fsm.onKeyStroke(key("u"));
+  fsm.onKeyStroke(key("t"));
+  fsm.onKeyStroke(key("7"));
+
+  auto step = fsm.onKeyStroke(key(" "));
+  ASSERT_TRUE(step.decision.has_value());
+  EXPECT_EQ(step.decision->token, "zlut7");
+
+  // Switching to a different window ID flushes the buffer as expected.
+  fsm.onKeyStroke(key("a"));
+  fsm.onFocusChanged({"com.vixalien.sticky", "Other", ContentPurpose::Normal, "win-2"});
+  EXPECT_TRUE(fsm.buffer().currentToken().empty());
+}

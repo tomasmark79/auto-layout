@@ -100,6 +100,15 @@ namespace autolayout::core {
 
   FsmStepResult CoreFsm::onFocusChanged(const protocol::FocusContext &focus) {
     FsmStepResult result;
+    // Apps like Sticky Notes update their window title on every keystroke.
+    // Do not flush the typing buffer or reset sentence language unless the
+    // focused window identity or content purpose actually changed.
+    if (!focus_.appId.empty() && focus.appId == focus_.appId &&
+        focus.windowId == focus_.windowId && focus.purpose == focus_.purpose) {
+      focus_.windowTitle = focus.windowTitle;
+      return result;
+    }
+
     focus_ = focus;
     buffer_.flush();
     indicator_.detectedLang = protocol::Language::Unknown;

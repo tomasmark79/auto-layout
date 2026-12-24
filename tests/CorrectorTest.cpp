@@ -179,9 +179,10 @@ TEST(CorrectorTest, UmbrielEventParser) {
   EXPECT_EQ(*usEvent.layout, "us");
 
   const auto winEvent = UmbrielAdapter::parseUmbrielEventLine(
-      R"json({"data":[{"active":false,"app_id":"kitty","title":"Shell"},{"active":true,"app_id":"google-chrome","title":"YouTube"}],"event":"windows"})json");
+      R"json({"data":[{"active":false,"id":"w1","app_id":"kitty","title":"Shell"},{"active":true,"id":"w2","app_id":"google-chrome","title":"YouTube"}],"event":"windows"})json");
   ASSERT_TRUE(winEvent.focus.has_value());
   EXPECT_EQ(winEvent.focus->appId, "google-chrome");
+  EXPECT_EQ(winEvent.focus->windowId, "w2");
   EXPECT_EQ(winEvent.focus->purpose, ContentPurpose::Normal);
 
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("kitty"), ContentPurpose::Terminal);

@@ -69,6 +69,7 @@ namespace autolayout::protocol {
     std::string appId;
     std::string windowTitle;
     ContentPurpose purpose{ContentPurpose::Normal};
+    std::string windowId{};
   };
 
   struct KeyStrokeEvent {

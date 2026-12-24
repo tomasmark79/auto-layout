@@ -232,6 +232,7 @@ namespace autolayout::protocol {
         {"app_id", v.appId},
         {"window_title", v.windowTitle},
         {"purpose", v.purpose},
+        {"window_id", v.windowId},
     };
   }
 
@@ -239,6 +240,7 @@ namespace autolayout::protocol {
     v.appId = j.value("app_id", "");
     v.windowTitle = j.value("window_title", "");
     v.purpose = j.value("purpose", ContentPurpose::Normal);
+    v.windowId = j.value("window_id", "");
   }
 
   void to_json(nlohmann::json &j, const KeyStrokeEvent &v) {
