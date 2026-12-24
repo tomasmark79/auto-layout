@@ -28,6 +28,14 @@
 #include <emscripten/version.h>
 #endif
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <AutoLayoutLib/Adapters/Win32Adapter.hpp>
+#include <windows.h>
+#endif
+
 namespace {
 
   const std::string appName = "auto-layout";
@@ -53,13 +61,28 @@ namespace {
     return 1;
   }
 
+  std::filesystem::path executableDirectory() {
+#if defined(_WIN32)
+    wchar_t buf[1024]{};
+    const DWORD len = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
+    if (len > 0 && len < std::size(buf)) {
+      return std::filesystem::path(buf).parent_path();
+    }
+#endif
+    return {};
+  }
+
   std::optional<nlohmann::json> tryLoadJsonFromCandidates(const std::string &relativePath,
                                                           const std::string &assetsDir) {
-    const std::vector<std::filesystem::path> candidates = {
+    std::vector<std::filesystem::path> candidates = {
         std::filesystem::path(assetsDir) / relativePath,
         std::filesystem::current_path() / "assets" / relativePath,
         std::filesystem::current_path() / relativePath,
     };
+    if (const auto exeDir = executableDirectory(); !exeDir.empty()) {
+      candidates.push_back(exeDir / "assets" / relativePath);
+      candidates.push_back(exeDir / relativePath);
+    }
     for (const auto &path : candidates) {
       if (std::filesystem::exists(path)) {
         std::ifstream file(path);
@@ -110,6 +133,9 @@ namespace {
       dictCandidates.emplace_back(envDir);
     }
     dictCandidates.emplace_back(std::filesystem::path(assetsDir) / "dicts");
+    if (const auto exeDir = executableDirectory(); !exeDir.empty()) {
+      dictCandidates.emplace_back(exeDir / "assets" / "dicts");
+    }
     dictCandidates.emplace_back(std::filesystem::current_path() / "build" / "builddir-debug" /
                                 "assets" / "dicts");
     dictCandidates.emplace_back("/run/current-system/sw/share/auto-layout/dicts");
@@ -607,6 +633,273 @@ namespace {
 #endif
   }
 
+  int runShadowWindows(autolayout::core::CoreFsm &fsm, std::size_t lexiconEntries,
+                       const std::string &dictSource, bool jsonMode, bool enableTray) {
+#if !defined(_WIN32)
+    (void)fsm;
+    (void)lexiconEntries;
+    (void)dictSource;
+    (void)jsonMode;
+    (void)enableTray;
+    std::cerr << "--shadow-windows is only supported on Windows\n";
+    return EXIT_FAILURE;
+#else
+    using namespace autolayout::adapters;
+    using namespace autolayout::protocol;
+
+    gStopSignal.store(false);
+    std::signal(SIGINT, handleStopSignal);
+    std::signal(SIGTERM, handleStopSignal);
+
+    std::mutex fsmMutex;
+    std::uint64_t tick = 0;
+
+    Win32LayoutBackend layoutBackend;
+    Win32ContextProvider contextProvider;
+    Win32InputCapture capture;
+
+    layoutBackend.refreshLayouts();
+
+    contextProvider.onFocusChanged([&](const FocusContext &focus) {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      fsm.onFocusChanged(focus);
+      std::cout << "[focus] app=" << (focus.appId.empty() ? "<none>" : focus.appId)
+                << " purpose=" << toString(focus.purpose)
+                << " indicator=" << toString(fsm.indicator().kind) << std::endl;
+    });
+
+    layoutBackend.onLayoutChanged([&](std::string_view layout) {
+      std::string prev;
+      {
+        std::lock_guard<std::mutex> lock(fsmMutex);
+        prev = fsm.indicator().activeLayout;
+        fsm.onLayoutChanged(layout);
+      }
+      std::cout << "[layout] " << prev << " -> " << layout << std::endl;
+    });
+
+    capture.onCursorMoved([&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      fsm.onCursorMoved();
+    });
+
+    capture.onExternalPaste([&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      fsm.onExternalPaste();
+    });
+
+    capture.onKillSwitchToggle([&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      ControlCommand cmd;
+      cmd.type = ControlCommandType::ToggleKillSwitch;
+      fsm.onControlCommand(cmd, ++tick);
+      std::cout << "[kill-switch] indicator=" << toString(fsm.indicator().kind) << std::endl;
+    });
+
+    capture.onKeyStroke([&](const KeyStrokeEvent &ev) {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      ++tick;
+      auto step = fsm.onKeyStroke(ev);
+      if (!step.decision.has_value()) {
+        return;
+      }
+      if (jsonMode) {
+        std::cout << nlohmann::json(*step.decision).dump() << std::endl;
+      } else {
+        printDecisionPretty(*step.decision);
+      }
+    });
+
+    std::cout << "AutoLayout live Shadow Mode (Windows, strictly read-only)\n"
+              << "Lexicon loaded: " << lexiconEntries << " entries (source: " << dictSource << ")\n"
+              << "Czech target: first Czech keyboard in order"
+              << (layoutBackend.czHkl().has_value() ? " (detected)" : " (NOT FOUND)") << "\n"
+              << "Shortcuts: Ctrl+Alt+P = Kill-switch | Ctrl+C = Quit\n"
+              << std::flush;
+
+    if (!capture.start()) {
+      std::cerr << "Error: failed to install WH_KEYBOARD_LL hook\n";
+      return EXIT_FAILURE;
+    }
+
+    capture.runMessageLoop(gStopSignal, enableTray, [&]() {
+      contextProvider.pollFocus();
+      layoutBackend.pollLayout();
+    }, [&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      return "AutoLayout Shadow [" + std::string(toString(fsm.indicator().kind)) + "] " +
+             fsm.indicator().activeLayout;
+    }, [&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      ControlCommand cmd;
+      cmd.type = ControlCommandType::ToggleKillSwitch;
+      fsm.onControlCommand(cmd, ++tick);
+    });
+
+    capture.stop();
+    std::cout << "\n[shadow-windows] stopped cleanly." << std::endl;
+    return EXIT_SUCCESS;
+#endif
+  }
+
+  int runAutoWindows(autolayout::core::CoreFsm &fsm, std::size_t lexiconEntries,
+                     const std::string &dictSource, bool noSwitch, bool jsonMode, bool enableTray) {
+#if !defined(_WIN32)
+    (void)fsm;
+    (void)lexiconEntries;
+    (void)dictSource;
+    (void)noSwitch;
+    (void)jsonMode;
+    (void)enableTray;
+    std::cerr << "--auto-windows is only supported on Windows\n";
+    return EXIT_FAILURE;
+#else
+    using namespace autolayout::adapters;
+    using namespace autolayout::core;
+    using namespace autolayout::protocol;
+
+    gStopSignal.store(false);
+    std::signal(SIGINT, handleStopSignal);
+    std::signal(SIGTERM, handleStopSignal);
+
+    std::mutex fsmMutex;
+    std::uint64_t tick = 0;
+
+    Win32LayoutBackend layoutBackend;
+    Win32ContextProvider contextProvider;
+    Win32InputCapture capture;
+    ReverseCorrector corrector;
+    Win32TextInjector injector([&]() { return fsm.buffer().generationId(); });
+
+    layoutBackend.refreshLayouts();
+
+    contextProvider.onFocusChanged([&](const FocusContext &focus) {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      fsm.onFocusChanged(focus);
+      std::cout << "[focus] app=" << (focus.appId.empty() ? "<none>" : focus.appId)
+                << " purpose=" << toString(focus.purpose)
+                << " indicator=" << toString(fsm.indicator().kind) << std::endl;
+    });
+
+    layoutBackend.onLayoutChanged([&](std::string_view layout) {
+      std::string prev;
+      {
+        std::lock_guard<std::mutex> lock(fsmMutex);
+        prev = fsm.indicator().activeLayout;
+        fsm.onLayoutChanged(layout);
+      }
+      std::cout << "[layout] " << prev << " -> " << layout << std::endl;
+    });
+
+    capture.onCursorMoved([&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      fsm.onCursorMoved();
+    });
+
+    capture.onExternalPaste([&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      fsm.onExternalPaste();
+    });
+
+    capture.onKillSwitchToggle([&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      ControlCommand cmd;
+      cmd.type = ControlCommandType::ToggleKillSwitch;
+      fsm.onControlCommand(cmd, ++tick);
+      std::cout << "[kill-switch] indicator=" << toString(fsm.indicator().kind) << std::endl;
+    });
+
+    capture.onUndoRequested([&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      if (fsm.state() == FsmState::UndoWindow) {
+        const bool ok = corrector.applyUndo(fsm, injector, layoutBackend, ++tick);
+        std::cout << "[undo] " << (ok ? "restored" : "failed")
+                  << " layout=" << fsm.indicator().activeLayout << std::endl;
+      }
+    });
+
+    capture.onKeyStroke([&](const KeyStrokeEvent &ev) {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      ++tick;
+
+      if (fsm.indicator().kind != IndicatorKind::Active) {
+        return;
+      }
+
+      auto step = fsm.onKeyStroke(ev);
+      if (!step.decision.has_value()) {
+        return;
+      }
+
+      DecisionEvent d = *step.decision;
+      if (noSwitch) {
+        d.targetLayout = d.activeLayout;
+      }
+
+      const bool shouldApply = d.guardVerdict == GuardVerdict::Allow && d.confidence >= 0.90 &&
+                               (d.plannedEdit.has_value() || d.targetLayout != d.activeLayout);
+
+      if (shouldApply) {
+        const auto outcome = corrector.applyDecision(fsm, d, injector, layoutBackend);
+        if (jsonMode) {
+          nlohmann::json j = d;
+          j["apply_status"] = static_cast<int>(outcome.status);
+          std::cout << j.dump() << std::endl;
+        } else if (outcome.status == CorrectionStatus::Applied) {
+          std::cout << "[applied] \"" << d.token << "\"";
+          if (d.plannedEdit.has_value()) {
+            std::cout << " -> \"" << *d.plannedEdit << "\"";
+          }
+          if (d.targetLayout != d.activeLayout) {
+            std::cout << " layout=" << d.activeLayout << "->" << d.targetLayout;
+          }
+          std::cout << " (Alt+Backspace = Undo)" << std::endl;
+        } else if (outcome.status == CorrectionStatus::AbortedRace) {
+          std::cout << "[aborted-race] \"" << d.token << "\"" << std::endl;
+        } else if (outcome.status == CorrectionStatus::LayoutSwitchFailed) {
+          std::cout << "[layout-switch-failed] \"" << d.token << "\" target=" << d.targetLayout
+                    << std::endl;
+        }
+      } else if (jsonMode) {
+        std::cout << nlohmann::json(d).dump() << std::endl;
+      }
+    });
+
+    std::cout
+        << "AutoLayout live Phase 2 AUTO Mode (Windows)\n"
+        << "Lexicon loaded: " << lexiconEntries << " entries (source: " << dictSource << ")\n"
+        << "Layout switching: " << (noSwitch ? "DISABLED (--no-switch)" : "ENABLED (us <-> cze)")
+        << "\n"
+        << "Czech target: first Czech keyboard in order"
+        << (layoutBackend.czHkl().has_value() ? " (detected)" : " (NOT FOUND)") << "\n"
+        << "Shortcuts: Alt+Backspace = 1-step Undo | Ctrl+Alt+P = Kill-switch | Ctrl+C = Quit\n"
+        << std::flush;
+
+    if (!capture.start()) {
+      std::cerr << "Error: failed to install WH_KEYBOARD_LL hook\n";
+      return EXIT_FAILURE;
+    }
+
+    capture.runMessageLoop(gStopSignal, enableTray, [&]() {
+      contextProvider.pollFocus();
+      layoutBackend.pollLayout();
+    }, [&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      return "AutoLayout [" + std::string(toString(fsm.indicator().kind)) + "] " +
+             fsm.indicator().activeLayout;
+    }, [&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      ControlCommand cmd;
+      cmd.type = ControlCommandType::ToggleKillSwitch;
+      fsm.onControlCommand(cmd, ++tick);
+    });
+
+    capture.stop();
+    std::cout << "\n[auto-windows] stopped cleanly." << std::endl;
+    return EXIT_SUCCESS;
+#endif
+  }
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -633,9 +926,15 @@ int main(int argc, char **argv) {
                           "Live read-only Shadow Mode attached to Umbriel + evdev keyboards");
     options.add_options()("auto-umbriel",
                           "Live Phase 2 Auto Mode on Umbriel/Wayland (wtype + ReverseCorrector)");
-    options.add_options()("no-switch", "Disable automatic layout switching in --auto-umbriel");
-    options.add_options()(
-        "json", "Emit decision events as JSON lines (for --shadow-umbriel / --auto-umbriel)");
+    options.add_options()("no-switch",
+                          "Disable automatic layout switching in --auto-umbriel / --auto-windows");
+    options.add_options()("shadow-windows",
+                          "Live read-only Shadow Mode on Windows (WH_KEYBOARD_LL hook)");
+    options.add_options()("auto-windows",
+                          "Live Phase 2 Auto Mode on Windows (SendInput + ReverseCorrector)");
+    options.add_options()("tray", "Hide console window and run with a Windows system tray icon");
+    options.add_options()("json",
+                          "Emit decision events as JSON lines (for live shadow/auto modes)");
     auto result = options.parse(argc, argv);
 
 #if !defined(__EMSCRIPTEN__)
@@ -646,6 +945,9 @@ int main(int argc, char **argv) {
     const bool hasReplay = result.contains("replay");
     const bool shadowUmbriel = result.contains("shadow-umbriel");
     const bool autoUmbriel = result.contains("auto-umbriel");
+    const bool shadowWindows = result.contains("shadow-windows");
+    const bool autoWindows = result.contains("auto-windows");
+    const bool enableTray = result.contains("tray");
     const bool noSwitch = result.contains("no-switch");
     const bool jsonMode = result.contains("json");
 #else
@@ -656,6 +958,9 @@ int main(int argc, char **argv) {
     const bool hasReplay = result.count("replay") > 0;
     const bool shadowUmbriel = result.count("shadow-umbriel") > 0;
     const bool autoUmbriel = result.count("auto-umbriel") > 0;
+    const bool shadowWindows = result.count("shadow-windows") > 0;
+    const bool autoWindows = result.count("auto-windows") > 0;
+    const bool enableTray = result.count("tray") > 0;
     const bool noSwitch = result.count("no-switch") > 0;
     const bool jsonMode = result.count("json") > 0;
 #endif
@@ -665,9 +970,11 @@ int main(int argc, char **argv) {
       return EXIT_SUCCESS;
     }
 
-    if (checkConfig || showStatus || shadowRepl || hasReplay || shadowUmbriel || autoUmbriel) {
+    if (checkConfig || showStatus || shadowRepl || hasReplay || shadowUmbriel || autoUmbriel ||
+        shadowWindows || autoWindows) {
       protocol::DaemonConfig cfg;
-      cfg.mode = autoUmbriel ? protocol::OperationMode::Auto : protocol::OperationMode::Shadow;
+      cfg.mode = (autoUmbriel || autoWindows) ? protocol::OperationMode::Auto
+                                              : protocol::OperationMode::Shadow;
       cfg.offlineOnly = true;
       cfg.enLayout = "us";
       cfg.czLayoutProfile = "czenglish";
@@ -700,11 +1007,20 @@ int main(int argc, char **argv) {
       core::CoreFsm fsm(cfg, std::move(loaded.estimator));
       fsm.onFocusChanged({"cli", "Shadow Mode", protocol::ContentPurpose::Normal});
 
-      if ((shadowRepl || shadowUmbriel || autoUmbriel) && loaded.dictSource == "builtin") {
+      if ((shadowRepl || shadowUmbriel || autoUmbriel || shadowWindows || autoWindows) &&
+          loaded.dictSource == "builtin") {
         std::cerr << "Warning: full Hunspell dictionary not found (running with tiny builtin "
                      "lexicon; run 'make debug' inside nix develop or set AUTO_LAYOUT_DICT_DIR).\n";
       }
 
+      if (autoWindows) {
+        return runAutoWindows(fsm, loaded.lexiconEntries, loaded.dictSource, noSwitch, jsonMode,
+                              enableTray);
+      }
+      if (shadowWindows) {
+        return runShadowWindows(fsm, loaded.lexiconEntries, loaded.dictSource, jsonMode,
+                                enableTray);
+      }
       if (autoUmbriel) {
         return runAutoUmbriel(fsm, layoutMap, loaded.lexiconEntries, loaded.dictSource, noSwitch,
                               jsonMode);

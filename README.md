@@ -13,7 +13,7 @@
 
 Offline-first **C++20** daemon/CLI for automatic **EN ↔ CZ** keyboard layout switching, Czech diacritics restoration, and physical-keymap reverse correction.
 
-Currently implemented and actively tested on **Linux / NixOS** with **Noctalia / Umbriel (Wayland)** and the custom QWERTY [`czenglish`](assets/layouts/czenglish.json) (`cze`) layout. All decision logic lives in an OS-independent core library (`AutoLayoutLib`), ready to be wired into other Linux compositors, standard Czech layouts (`cz` QWERTZ / `cz(qwerty)`), and **Windows** after thorough daily-driver testing on NixOS.
+Currently implemented and actively tested on **Linux / NixOS** with **Noctalia / Umbriel (Wayland)** and **Windows** (with a per-user NSIS installer bundling the offline dictionaries). Both platforms currently use the custom QWERTY [`czenglish`](assets/layouts/czenglish.json) (`cze`) layout; on Windows, layout switching targets the **first Czech keyboard in order**. All decision logic lives in an OS-independent core library (`AutoLayoutLib`), ready to be wired into other Linux compositors and standard Czech layouts (`cz` QWERTZ / `cz(qwerty)`).
 
 ---
 
@@ -93,9 +93,25 @@ printf 'Jsem 6lut7 kon94ek.\n' \
 # Safer first test: rewrite words only, do not switch layout
 ./build/builddir-debug/auto-layout --auto-umbriel --no-switch
 
+# Build the Windows NSIS installer (bundles auto-layout.exe + assets + offline dicts)
+nix develop ./nix#windows --command make package-windows-installer
+# Output: build/AutoLayout-0.0.1-Setup.exe
+
 # Validate default offline configuration and inspect indicator state
 ./build/builddir-debug/auto-layout --check-config
 ./build/builddir-debug/auto-layout --status
+```
+
+### Windows Modes & Installer
+
+The Windows installer (`AutoLayout-0.0.1-Setup.exe`, built with NSIS) installs per-user into `%LOCALAPPDATA%\AutoLayout` (no admin rights required) with optional login autostart and a system tray icon. It uses the `czenglish` mapping and targets the **first Czech keyboard layout in order**.
+
+```powershell
+# Auto Mode hidden in the system tray (default Start Menu / autostart shortcut)
+auto-layout.exe --auto-windows --tray
+
+# Live read-only Shadow Mode in console
+auto-layout.exe --shadow-windows
 ```
 
 ### Runtime Shortcuts (`--auto-umbriel`)

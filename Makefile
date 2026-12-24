@@ -136,6 +136,9 @@ cross-aarch64:
 cross-windows:
 	@./scripts/solution-controller.sh both "Build" windows release
 
+package-windows-installer: cross-windows
+	@./scripts/build-windows-installer.sh
+
 cross-wasm:
 	@./scripts/solution-controller.sh both "Build" wasm release
 

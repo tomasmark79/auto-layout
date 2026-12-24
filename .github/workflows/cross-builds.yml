@@ -50,3 +50,14 @@ jobs:
 
       - name: Cross build (${{ matrix.arch }})
         run: nix develop ./nix#${{ matrix.arch }} --command make cross-${{ matrix.arch }}
+
+      - name: Package Windows installer
+        if: matrix.arch == 'windows'
+        run: nix develop ./nix#windows --command make package-windows-installer
+
+      - name: Upload Windows installer artifact
+        if: matrix.arch == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: auto-layout-windows-installer
+          path: build/AutoLayout-*-Setup.exe

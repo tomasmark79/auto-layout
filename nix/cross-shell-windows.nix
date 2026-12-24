@@ -1,7 +1,10 @@
 # Nix cross-compilation shell for Windows (MinGW)
 # Usage: nix develop ./nix#windows
 
-{ pkgs ? import <nixpkgs> {} }:
+{
+  pkgs ? import <nixpkgs> { },
+  autoLayoutDicts ? null,
+}:
 
 let
   mingwPkgs = pkgs.pkgsCross.mingwW64;
@@ -25,6 +28,10 @@ pkgs.mkShell {
     # Cross-compiled Windows dependencies
     mingwPkgs.windows.pthreads
     
+    # Windows installer packaging
+    nsis
+    zip
+
     # Wine for testing
     wine64
   ] ++ (with mingwPkgs; [
@@ -46,6 +53,9 @@ pkgs.mkShell {
       done
     done
     export BUNDLE_LIB_DIRS="''${BUNDLE_LIB_DIRS#:}"
+    ${pkgs.lib.optionalString (autoLayoutDicts != null) ''
+      export AUTO_LAYOUT_DICT_DIR="${autoLayoutDicts}/share/auto-layout/dicts"
+    ''}
 
     echo "🔨 $app_name Windows (MinGW) Cross-Compilation Environment"
     echo ""

@@ -19,6 +19,7 @@ test_sources = [
   'PlatformAndFactoryTest.cpp',
   'ProtocolContractsTest.cpp',
   'StringFormatterTest.cpp',
+  'Win32AdapterTest.cpp',
 ]
 
 foreach test_source : test_sources

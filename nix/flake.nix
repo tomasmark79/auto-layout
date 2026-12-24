@@ -155,7 +155,7 @@
           '';
         };
         devShells.aarch64 = import ./cross-shell-aarch64.nix { pkgs = pkgsAarch64; };
-        devShells.windows = import ./cross-shell-windows.nix { inherit pkgs; };
+        devShells.windows = import ./cross-shell-windows.nix { inherit pkgs autoLayoutDicts; };
         devShells.wasm = import ./cross-shell-wasm.nix { pkgs = pkgsWasm; };
       }
     );

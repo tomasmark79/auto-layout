@@ -95,6 +95,7 @@ lib_sources = [
   'src/lib/Core/Corrector.cpp',
   'src/lib/Core/Estimator.cpp',
   'src/lib/Core/Fsm.cpp',
+  'src/lib/Adapters/Win32Helpers.cpp',
   'src/lib/Utils/UtilsFactory.cpp',
   'src/lib/Utils/Assets/AssetManager.cpp',
   'src/lib/Utils/Filesystem/DirectoryManager.cpp',
@@ -116,6 +117,12 @@ if is_linux
     'src/lib/Adapters/UmbrielAdapter.cpp',
     'src/lib/Adapters/EvdevShadowCapture.cpp',
     'src/lib/Adapters/WtypeTextInjector.cpp',
+  ]
+endif
+
+if is_windows
+  lib_sources += [
+    'src/lib/Adapters/Win32Adapter.cpp',
   ]
 endif
 
@@ -308,7 +315,7 @@ elif is_windows
     app_sources,
     include_directories: [inc_dirs, src_inc_dirs],
     dependencies: app_deps,
-    link_args: ['-static', '-static-libgcc', '-static-libstdc++'],
+    link_args: ['-static', '-static-libgcc', '-static-libstdc++', '-luser32', '-lshell32'],
     install: true,
   )
 else

@@ -50,7 +50,10 @@ Use the matching package target, which builds the application first:
 ```bash
 make package-native-release
 make package-wasm-debug
+make package-windows-installer
 ```
+
+`make package-windows-installer` (run inside `nix develop ./nix#windows`) cross-compiles `auto-layout.exe`, bundles `assets/` plus the offline Hunspell dictionaries, and builds a single-file NSIS installer at `build/AutoLayout-0.0.1-Setup.exe`. It installs per-user into `%LOCALAPPDATA%\AutoLayout` without requiring administrator rights, adds Start Menu shortcuts (`--auto-windows --tray`, `--shadow-windows`, Uninstall), and optionally registers automatic startup on Windows login. On Windows, `AutoLayout` currently uses the `czenglish` mapping and switches to the **first Czech keyboard layout in order**.
 
 The WASM debug package is created in `build/package-wasm-debug/`. Deploy the entire directory: HTML, JavaScript, WASM, `.wasm.map`, and `debug-src/`. Serving only the HTML or WASM omits files needed by the application or debugger.
 
