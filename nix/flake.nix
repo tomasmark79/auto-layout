@@ -49,6 +49,7 @@
             meson
             ninja
             pkg-config
+            makeWrapper
           ];
 
           buildInputs = with pkgs; [
@@ -64,10 +65,12 @@
           postInstall = ''
             mkdir -p "$out/share/auto-layout"
             cp -r ${autoLayoutDicts}/share/auto-layout/dicts "$out/share/auto-layout/"
+            wrapProgram "$out/bin/auto-layout" \
+              --set-default AUTO_LAYOUT_DICT_DIR "$out/share/auto-layout/dicts"
           '';
 
           meta = with pkgs.lib; {
-            description = "AutoLayout – C++ project template";
+            description = "AutoLayout – offline auto-layout switcher and Czech diacritics restorer";
             license = licenses.mit;
             maintainers = [ maintainers.tomasmark79 ];
             platforms = platforms.linux;
