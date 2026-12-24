@@ -1,17 +1,24 @@
+#include <AutoLayoutLib/Adapters/EvdevShadowCapture.hpp>
+#include <AutoLayoutLib/Adapters/UmbrielAdapter.hpp>
 #include <AutoLayoutLib/AutoLayoutLib.hpp>
 #include <AutoLayoutLib/Core/Estimator.hpp>
 #include <AutoLayoutLib/Core/Fsm.hpp>
 #include <AutoLayoutLib/Core/LayoutMap.hpp>
 #include <AutoLayoutLib/Protocol/Contracts.hpp>
 #include <Utils/UtilsFactory.hpp>
+#include <atomic>
+#include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <cxxopts.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #if defined(__EMSCRIPTEN__)
@@ -23,6 +30,12 @@ namespace {
 
   const std::string appName = "auto-layout";
   const std::string NA = "[Not Found]";
+
+  std::atomic<bool> gStopSignal{false};
+
+  void handleStopSignal(int /*sig*/) {
+    gStopSignal.store(true);
+  }
 
   std::size_t utf8CodepointLength(unsigned char lead) noexcept {
     if ((lead & 0x80U) == 0U) {
@@ -331,6 +344,101 @@ namespace {
     return EXIT_SUCCESS;
   }
 
+  int runShadowUmbriel(autolayout::core::CoreFsm &fsm, const autolayout::core::LayoutMap &layoutMap,
+                       std::size_t lexiconEntries, const std::string &dictSource, bool jsonMode) {
+#if !defined(__linux__)
+    (void)fsm;
+    (void)layoutMap;
+    (void)lexiconEntries;
+    (void)dictSource;
+    (void)jsonMode;
+    std::cerr << "--shadow-umbriel is only supported on Linux\n";
+    return EXIT_FAILURE;
+#else
+    using namespace autolayout::adapters;
+    using namespace autolayout::protocol;
+
+    gStopSignal.store(false);
+    std::signal(SIGINT, handleStopSignal);
+    std::signal(SIGTERM, handleStopSignal);
+
+    std::mutex fsmMutex;
+    UmbrielAdapter umbriel;
+    EvdevShadowCapture capture(layoutMap);
+
+    umbriel.onFocusChanged([&](const FocusContext &focus) {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      fsm.onFocusChanged(focus);
+      std::cout << "[focus] app=" << (focus.appId.empty() ? "<none>" : focus.appId)
+                << " purpose=" << toString(focus.purpose)
+                << " indicator=" << toString(fsm.indicator().kind) << std::endl;
+    });
+
+    umbriel.onLayoutChanged([&](std::string_view layout) {
+      std::string prev;
+      {
+        std::lock_guard<std::mutex> lock(fsmMutex);
+        prev = fsm.indicator().activeLayout;
+        fsm.onLayoutChanged(layout);
+      }
+      capture.setActiveLayout(layout);
+      std::cout << "[layout] " << prev << " -> " << layout << std::endl;
+    });
+
+    capture.onCursorMoved([&]() {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      fsm.onCursorMoved();
+    });
+
+    capture.onKeyStroke([&](const KeyStrokeEvent &ev) {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      // Never process or log characters inside sensitive/terminal/suppressed windows.
+      if (fsm.indicator().kind != IndicatorKind::Active) {
+        return;
+      }
+      auto step = fsm.onKeyStroke(ev);
+      if (step.decision.has_value()) {
+        if (jsonMode) {
+          std::cout << nlohmann::json(*step.decision).dump() << std::endl;
+        } else {
+          printDecisionPretty(*step.decision);
+          std::cout << std::flush;
+        }
+      }
+    });
+
+    std::cout << "AutoLayout live Shadow Mode (Umbriel/Wayland, strictly read-only)\n"
+              << "Lexicon loaded: " << lexiconEntries << " entries (source: " << dictSource << ")\n"
+              << "Press Ctrl+C to stop.\n"
+              << std::flush;
+
+    if (!umbriel.start()) {
+      std::cerr << "Warning: failed to start 'umbriel subscribe keyboard_layout,windows'\n";
+    }
+    if (!capture.start()) {
+      umbriel.stop();
+      std::cerr << "Error: no readable keyboard devices found under /dev/input/event*\n";
+      return EXIT_FAILURE;
+    }
+
+    const auto devices = capture.openedDevices();
+    std::cout << "[capture] listening read-only on " << devices.size() << " keyboard(s):";
+    for (const auto &d : devices) {
+      std::cout << ' ' << d;
+    }
+    std::cout << std::endl;
+
+    while (!gStopSignal.load()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+
+    capture.stop();
+    umbriel.stop();
+    std::cout << "\n[shadow-umbriel] stopped cleanly." << std::endl;
+    return EXIT_SUCCESS;
+#endif
+  }
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -351,6 +459,9 @@ int main(int argc, char **argv) {
                           "Interactive offline Shadow Mode REPL for testing typing decisions");
     options.add_options()("replay", "Replay text file (or '-' for stdin) in Shadow Mode as JSON",
                           cxxopts::value<std::string>());
+    options.add_options()("shadow-umbriel",
+                          "Live read-only Shadow Mode attached to Umbriel + evdev keyboards");
+    options.add_options()("json", "Emit decision events as JSON lines (for --shadow-umbriel)");
     auto result = options.parse(argc, argv);
 
 #if !defined(__EMSCRIPTEN__)
@@ -359,12 +470,16 @@ int main(int argc, char **argv) {
     const bool showStatus = result.contains("status");
     const bool shadowRepl = result.contains("shadow-repl");
     const bool hasReplay = result.contains("replay");
+    const bool shadowUmbriel = result.contains("shadow-umbriel");
+    const bool jsonMode = result.contains("json");
 #else
     const bool showHelp = result.count("help") > 0;
     const bool checkConfig = result.count("check-config") > 0;
     const bool showStatus = result.count("status") > 0;
     const bool shadowRepl = result.count("shadow-repl") > 0;
     const bool hasReplay = result.count("replay") > 0;
+    const bool shadowUmbriel = result.count("shadow-umbriel") > 0;
+    const bool jsonMode = result.count("json") > 0;
 #endif
 
     if (showHelp) {
@@ -372,7 +487,7 @@ int main(int argc, char **argv) {
       return EXIT_SUCCESS;
     }
 
-    if (checkConfig || showStatus || shadowRepl || hasReplay) {
+    if (checkConfig || showStatus || shadowRepl || hasReplay || shadowUmbriel) {
       protocol::DaemonConfig cfg;
       cfg.mode = protocol::OperationMode::Shadow;
       cfg.offlineOnly = true;
@@ -403,9 +518,13 @@ int main(int argc, char **argv) {
                                 .colorOutput = false,
                                 .appPrefix = appName});
       auto loaded = loadEstimator(ctx.assetManager);
+      const auto layoutMap = loaded.estimator.layoutMap();
       core::CoreFsm fsm(cfg, std::move(loaded.estimator));
       fsm.onFocusChanged({"cli", "Shadow Mode", protocol::ContentPurpose::Normal});
 
+      if (shadowUmbriel) {
+        return runShadowUmbriel(fsm, layoutMap, loaded.lexiconEntries, loaded.dictSource, jsonMode);
+      }
       if (shadowRepl) {
         return runShadowRepl(fsm, loaded.lexiconEntries, loaded.dictSource);
       }

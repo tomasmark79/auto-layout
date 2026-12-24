@@ -3,6 +3,7 @@
 test_sources = [
   'AssetManagerTest.cpp',
   'ConsoleLoggerTest.cpp',
+  'CorrectorTest.cpp',
   'CustomStringsLoaderTest.cpp',
   'DirectoryManagerTest.cpp',
   'EstimatorAndShadowTest.cpp',

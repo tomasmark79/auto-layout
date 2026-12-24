@@ -91,6 +91,7 @@ lib_sources = [
   'src/lib/Core/LayoutMap.cpp',
   'src/lib/Core/Guard.cpp',
   'src/lib/Core/Buffer.cpp',
+  'src/lib/Core/Corrector.cpp',
   'src/lib/Core/Estimator.cpp',
   'src/lib/Core/Fsm.cpp',
   'src/lib/Utils/UtilsFactory.cpp',
@@ -108,6 +109,13 @@ lib_sources = [
   'src/lib/Utils/Platform/WindowsPlatformInfo.cpp',
   'src/lib/Utils/String/StringFormatter.cpp',
 ]
+
+if is_native
+  lib_sources += [
+    'src/lib/Adapters/UmbrielAdapter.cpp',
+    'src/lib/Adapters/EvdevShadowCapture.cpp',
+  ]
+endif
 
 lib_cpp_args = [
   '-DPROJECT_VERSION="@0@"'.format(meson.project_version()),
