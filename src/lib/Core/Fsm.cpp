@@ -14,6 +14,48 @@ namespace autolayout::core {
              a.offlineOnly == b.offlineOnly;
     }
 
+    bool isSentencePunctuation(std::string_view utf8) noexcept {
+      return utf8 == "." || utf8 == "," || utf8 == "!" || utf8 == "?";
+    }
+
+    bool shouldKeepDotInsideToken(std::string_view token) {
+      if (token.empty() || ContextGuard::isTechnicalToken(token)) {
+        return true;
+      }
+      if (token.find('/') != std::string_view::npos ||
+          token.find(':') != std::string_view::npos ||
+          token.find('@') != std::string_view::npos ||
+          token.find('_') != std::string_view::npos ||
+          token.find('\\') != std::string_view::npos) {
+        return true;
+      }
+      bool allDigits = true;
+      for (char ch : token) {
+        if (static_cast<unsigned char>(ch) < '0' || static_cast<unsigned char>(ch) > '9') {
+          allDigits = false;
+          break;
+        }
+      }
+      if (allDigits) {
+        return true;
+      }
+      // Keep dots inside version tokens such as "v1.2.3".
+      if (token.size() >= 2 && (token[0] == 'v' || token[0] == 'V')) {
+        bool restDigitsOrDot = true;
+        for (std::size_t i = 1; i < token.size(); ++i) {
+          const char c = token[i];
+          if (!((c >= '0' && c <= '9') || c == '.')) {
+            restDigitsOrDot = false;
+            break;
+          }
+        }
+        if (restDigitsOrDot) {
+          return true;
+        }
+      }
+      return false;
+    }
+
   } // namespace
 
   CoreFsm::CoreFsm(protocol::DaemonConfig config)
@@ -189,7 +231,13 @@ namespace autolayout::core {
       return result;
     }
 
-    if (isBoundaryDelimiter(ev.utf8)) {
+    const bool isWhitespaceBoundary = isBoundaryDelimiter(ev.utf8);
+    const bool isPunctBoundary =
+        isSentencePunctuation(ev.utf8) && !buffer_.currentToken().empty() &&
+        !(ev.utf8 == "." && shouldKeepDotInsideToken(buffer_.currentToken())) &&
+        !(ev.utf8 == "?" && ContextGuard::isTechnicalToken(buffer_.currentToken()));
+
+    if (isWhitespaceBoundary || isPunctBoundary) {
       const std::vector<std::string> recentWords = buffer_.words();
       std::string rawToken = buffer_.commitToken();
       if (rawToken.empty()) {

@@ -48,7 +48,10 @@ namespace {
         KeyStrokeEvent ev;
         ev.utf8 = word.substr(i, len);
         i += len;
-        fsm.onKeyStroke(ev);
+        auto charStep = fsm.onKeyStroke(ev);
+        if (charStep.decision.has_value()) {
+          out.push_back(*charStep.decision);
+        }
       }
       KeyStrokeEvent sp;
       sp.utf8 = " ";
@@ -205,7 +208,7 @@ TEST(EstimatorAndShadowTest, TokenizerPreservesCzenglishSemicolonAndUrls) {
   ASSERT_EQ(decisions.size(), 3U);
 
   EXPECT_EQ(decisions[0].token, "Ahoj");
-  EXPECT_EQ(decisions[0].delimiter, ", ");
+  EXPECT_EQ(decisions[0].delimiter, ",");
 
   EXPECT_EQ(decisions[1].token, "k;n");
   ASSERT_TRUE(decisions[1].plannedEdit.has_value());
@@ -215,6 +218,106 @@ TEST(EstimatorAndShadowTest, TokenizerPreservesCzenglishSemicolonAndUrls) {
   EXPECT_EQ(decisions[2].token, "https://example.cz/test");
   EXPECT_EQ(decisions[2].guardVerdict, GuardVerdict::BlockTechnicalToken);
   EXPECT_FALSE(decisions[2].plannedEdit.has_value());
+}
+
+TEST(EstimatorAndShadowTest, SentencePunctuationTriggersImmediateCorrectionWithoutTrailingSpace) {
+  auto est = loadAssetEstimator();
+  const char *dictDir = std::getenv("AUTO_LAYOUT_DICT_DIR");
+  if (dictDir != nullptr && dictDir[0] != '\0') {
+    const std::string layoutPath =
+        std::string(AUTO_LAYOUT_SOURCE_DIR) + "/assets/layouts/czenglish.json";
+    const std::string lexPath =
+        std::string(AUTO_LAYOUT_SOURCE_DIR) + "/assets/lang/cz_en_lexicon.json";
+    std::ifstream layoutFile(layoutPath);
+    nlohmann::json layoutJson;
+    layoutFile >> layoutJson;
+    std::ifstream lexFile(lexPath);
+    nlohmann::json lexJson;
+    lexFile >> lexJson;
+    auto lexicon = LexiconData::fromJson(lexJson);
+    lexicon.mergeDictDirectory(dictDir);
+    est = LanguageLayoutEstimator(LayoutMap::fromJson(layoutJson), "us", std::move(lexicon));
+  }
+
+  auto typeRaw = [&](CoreFsm &fsm, const std::string &raw) {
+    std::vector<DecisionEvent> out;
+    std::size_t i = 0;
+    while (i < raw.size()) {
+      const auto lead = static_cast<unsigned char>(raw[i]);
+      std::size_t len = 1;
+      if ((lead & 0xE0U) == 0xC0U) {
+        len = 2;
+      } else if ((lead & 0xF0U) == 0xE0U) {
+        len = 3;
+      } else if ((lead & 0xF8U) == 0xF0U) {
+        len = 4;
+      }
+      KeyStrokeEvent ev;
+      ev.utf8 = raw.substr(i, std::min(len, raw.size() - i));
+      i += len;
+      auto step = fsm.onKeyStroke(ev);
+      if (step.decision.has_value()) {
+        out.push_back(*step.decision);
+      }
+    }
+    return out;
+  };
+
+  // Immediate correction on '.' without trailing space: "ody." -> "ódy."
+  {
+    DaemonConfig cfg;
+    cfg.mode = OperationMode::Shadow;
+    CoreFsm fsm(cfg, est);
+    fsm.onFocusChanged({"sticky", "Note", ContentPurpose::Normal, "w1"});
+    const auto d = typeRaw(fsm, "ody.");
+    ASSERT_EQ(d.size(), 1U);
+    EXPECT_EQ(d[0].token, "ody");
+    EXPECT_EQ(d[0].delimiter, ".");
+    ASSERT_TRUE(d[0].plannedEdit.has_value());
+    EXPECT_EQ(*d[0].plannedEdit, "ódy");
+  }
+
+  // Immediate correction on '.' for czenglish: "kon94ek." -> "koníček."
+  if (dictDir != nullptr && dictDir[0] != '\0') {
+    DaemonConfig cfg;
+    cfg.mode = OperationMode::Shadow;
+    CoreFsm fsm(cfg, est);
+    fsm.onFocusChanged({"sticky", "Note", ContentPurpose::Normal, "w1"});
+    const auto d = typeRaw(fsm, "kon94ek.");
+    ASSERT_EQ(d.size(), 1U);
+    EXPECT_EQ(d[0].token, "kon94ek");
+    EXPECT_EQ(d[0].delimiter, ".");
+    ASSERT_TRUE(d[0].plannedEdit.has_value());
+    EXPECT_EQ(*d[0].plannedEdit, "koníček");
+  }
+
+  // Immediate correction on '!' without trailing space: "prosim!" -> "prosím!"
+  {
+    DaemonConfig cfg;
+    cfg.mode = OperationMode::Shadow;
+    CoreFsm fsm(cfg, est);
+    fsm.onFocusChanged({"sticky", "Note", ContentPurpose::Normal, "w1"});
+    const auto d = typeRaw(fsm, "prosim!");
+    ASSERT_EQ(d.size(), 1U);
+    EXPECT_EQ(d[0].token, "prosim");
+    EXPECT_EQ(d[0].delimiter, "!");
+    ASSERT_TRUE(d[0].plannedEdit.has_value());
+    EXPECT_EQ(*d[0].plannedEdit, "prosím");
+  }
+
+  // Technical dot tokens stay intact until whitespace.
+  {
+    DaemonConfig cfg;
+    cfg.mode = OperationMode::Shadow;
+    CoreFsm fsm(cfg, est);
+    fsm.onFocusChanged({"sticky", "Note", ContentPurpose::Normal, "w1"});
+    const auto d = typeRaw(fsm, "https://example.cz/test v1.2.3 ");
+    ASSERT_EQ(d.size(), 2U);
+    EXPECT_EQ(d[0].token, "https://example.cz/test");
+    EXPECT_EQ(d[0].guardVerdict, GuardVerdict::BlockTechnicalToken);
+    EXPECT_EQ(d[1].token, "v1.2.3");
+    EXPECT_EQ(d[1].guardVerdict, GuardVerdict::BlockTechnicalToken);
+  }
 }
 
 TEST(EstimatorAndShadowTest, FullHunspellDictionaryCoverage) {
