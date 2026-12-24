@@ -18,8 +18,8 @@ namespace autolayout::core {
 
     [[nodiscard]] virtual bool isExternal() const noexcept = 0;
     [[nodiscard]] virtual std::optional<std::string>
-    predictNext(const std::vector<std::string> &safeContextWords,
-                protocol::Language language) = 0;
+        predictNext(const std::vector<std::string> &safeContextWords,
+                    protocol::Language language) = 0;
   };
 
   class GuardedPredictor {
@@ -31,10 +31,10 @@ namespace autolayout::core {
           maxEgressContextWords_(config.maxEgressContextWords) {}
 
     [[nodiscard]] std::optional<std::string>
-    suggest(const protocol::FocusContext &focus, const std::vector<std::string> &words,
-            protocol::Language language, bool paused,
-            const std::unordered_set<std::string> &sessionBlocked,
-            const std::unordered_set<std::string> &persistentBlocked) const {
+        suggest(const protocol::FocusContext &focus, const std::vector<std::string> &words,
+                protocol::Language language, bool paused,
+                const std::unordered_set<std::string> &sessionBlocked,
+                const std::unordered_set<std::string> &persistentBlocked) const {
       if (!provider_) {
         return std::nullopt;
       }

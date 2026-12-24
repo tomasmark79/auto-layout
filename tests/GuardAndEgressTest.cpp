@@ -10,9 +10,7 @@ namespace {
 
   class MockExternalPredictor final : public IPredictorProvider {
   public:
-    bool isExternal() const noexcept override {
-      return true;
-    }
+    bool isExternal() const noexcept override { return true; }
 
     std::optional<std::string> predictNext(const std::vector<std::string> &safeContextWords,
                                            Language /*language*/) override {
@@ -43,9 +41,9 @@ TEST(GuardAndEgressTest, BlocksSensitiveContexts) {
   EXPECT_EQ(
       ContextGuard::evaluateContext({"ide", "", ContentPurpose::Code}, false, session, persistent),
       GuardVerdict::BlockSensitiveField);
-  EXPECT_EQ(ContextGuard::evaluateContext({"app", "", ContentPurpose::Normal}, true, session,
-                                          persistent),
-            GuardVerdict::BlockPaused);
+  EXPECT_EQ(
+      ContextGuard::evaluateContext({"app", "", ContentPurpose::Normal}, true, session, persistent),
+      GuardVerdict::BlockPaused);
   EXPECT_EQ(ContextGuard::evaluateContext({"org.keepassxc.KeePassXC", "", ContentPurpose::Normal},
                                           false, session, persistent),
             GuardVerdict::BlockAppSuppressed);
@@ -67,7 +65,7 @@ TEST(GuardAndEgressTest, BlocksTechnicalAndAmbiguousTokens) {
 
   for (const auto *token :
        {"ok", "no", "do", "to", "by", "od", "hi", "cd", "ls", "na", "se", "a", "i", "k", "o", "s",
-        "u", "v", "z", "í", "á", "č", "ř", "š", "ž", "ě", "é", "ý", "ť", "ú", "ů"}) {
+        "u",  "v",  "z",  "í",  "á",  "č",  "ř",  "š",  "ž",  "ě",  "é",  "ý", "ť", "ú", "ů"}) {
     EXPECT_EQ(ContextGuard::evaluateToken(token), GuardVerdict::BlockAmbiguousShort)
         << "Token: " << token;
   }
@@ -90,13 +88,14 @@ TEST(GuardAndEgressTest, GuardedPredictorEnforcesOfflineAndEgressGate) {
     offlineCfg.externalProviderEnabled = true;
     GuardedPredictor guarded(mock, offlineCfg);
 
-    EXPECT_FALSE(guarded.suggest(normalFocus, {"ahoj", "svete"}, Language::Cz, false, session,
-                                 persistent)
-                     .has_value());
+    EXPECT_FALSE(
+        guarded.suggest(normalFocus, {"ahoj", "svete"}, Language::Cz, false, session, persistent)
+            .has_value());
     EXPECT_EQ(mock->callCount, 0);
   }
 
-  // Even when external provider is enabled, sensitive/terminal/technical-only contexts never egress.
+  // Even when external provider is enabled, sensitive/terminal/technical-only contexts never
+  // egress.
   {
     auto mock = std::make_shared<MockExternalPredictor>();
     DaemonConfig optInCfg;
@@ -105,12 +104,11 @@ TEST(GuardAndEgressTest, GuardedPredictorEnforcesOfflineAndEgressGate) {
     optInCfg.maxEgressContextWords = 4;
     GuardedPredictor guarded(mock, optInCfg);
 
-    EXPECT_FALSE(
-        guarded.suggest(passwordFocus, {"tajne"}, Language::Cz, false, session, persistent)
-            .has_value());
-    EXPECT_FALSE(guarded.suggest(terminalFocus, {"git", "status"}, Language::En, false, session,
-                                 persistent)
+    EXPECT_FALSE(guarded.suggest(passwordFocus, {"tajne"}, Language::Cz, false, session, persistent)
                      .has_value());
+    EXPECT_FALSE(
+        guarded.suggest(terminalFocus, {"git", "status"}, Language::En, false, session, persistent)
+            .has_value());
     EXPECT_FALSE(guarded
                      .suggest(normalFocus, {"https://example.cz/secret"}, Language::Cz, false,
                               session, persistent)
@@ -118,9 +116,8 @@ TEST(GuardAndEgressTest, GuardedPredictorEnforcesOfflineAndEgressGate) {
     EXPECT_EQ(mock->callCount, 0);
 
     // Trailing safe words after a technical token are forwarded sanitized.
-    const auto result =
-        guarded.suggest(normalFocus, {"https://example.cz", "napis", "prosim"}, Language::Cz, false,
-                        session, persistent);
+    const auto result = guarded.suggest(normalFocus, {"https://example.cz", "napis", "prosim"},
+                                        Language::Cz, false, session, persistent);
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(mock->callCount, 1);
     const std::vector<std::string> expected = {"napis", "prosim"};

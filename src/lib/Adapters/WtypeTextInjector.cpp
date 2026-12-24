@@ -46,9 +46,7 @@ namespace autolayout::adapters {
     return args;
   }
 
-  bool WtypeTextInjector::supportsAtomicCommit() const noexcept {
-    return false;
-  }
+  bool WtypeTextInjector::supportsAtomicCommit() const noexcept { return false; }
 
   bool WtypeTextInjector::replaceSurroundingText(std::size_t deleteCodepoints,
                                                  std::string_view replacement,

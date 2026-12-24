@@ -44,3 +44,22 @@ make build-wasm-debug
 ```
 
 Leave the WASM shell with `exit` when finished. To regenerate the API reference, run `make doxygen` in the native Nix shell. The generated entry point is `docs/html/index.html`. The API reference describes the C++ interfaces; the guides in this directory describe how to build, debug, and adapt the project.
+
+## CI workflows and troubleshooting
+
+The repository runs six GitHub Actions workflows under `.github/workflows/` (`quality.yml`, `native.yml`, `static-analysis.yml`, `sanitizers.yml`, `cross-builds.yml`, and `docs.yml`). Common failure modes and fixes:
+
+### Formatting (`quality.yml`)
+- `make format-check` runs `clang-format` with `--Werror` against [.clang-format](../.clang-format).
+- Any unformatted C/C++ change fails the **Quality** workflow. Run `make format` inside `nix develop ./nix` before committing and inspect the diff.
+
+### Linux ARM64 cross-builds (`cross-builds.yml`)
+- `src/app/Application.cpp` enables Linux adapters (`UmbrielAdapter`, `EvdevShadowCapture`, `WtypeTextInjector`) under `#if defined(__linux__)`.
+- In [meson.build](../meson.build), those sources must be gated on `is_linux` (`host_machine.system() == 'linux' and not is_wasm`), **not** `is_native`. Using `is_native` omits the adapter object files on `aarch64-unknown-linux-gnu` cross-builds and causes undefined reference linker errors (while Windows and Emscripten/WASM still exclude them).
+
+### GitHub Pages deployment (`docs.yml`)
+- `actions/configure-pages@v5` fails with HTTP 404 (`Get Pages site failed`) if GitHub Pages has not been enabled for the repository yet.
+- Keeping `enablement: true` under `Configure GitHub Pages` in [.github/workflows/docs.yml](../.github/workflows/docs.yml) allows the workflow to enable Pages automatically using its `pages: write` and `id-token: write` permissions.
+
+### Magic Nix Cache throttling
+- Transient `HTTP error 418` / `ResourceExhausted` log lines from `magic-nix-cache` mean GitHub Actions Cache rate-limited the cache proxy during that run. Nix automatically falls back to `cache.nixos.org`, so these lines alone are not the root cause of a build failure.

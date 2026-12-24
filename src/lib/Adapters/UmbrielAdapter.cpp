@@ -27,9 +27,7 @@ namespace autolayout::adapters {
 
   } // namespace
 
-  UmbrielAdapter::~UmbrielAdapter() {
-    stop();
-  }
+  UmbrielAdapter::~UmbrielAdapter() { stop(); }
 
   std::string UmbrielAdapter::mapLayoutDisplayName(std::string_view displayName) {
     const std::string lower = toLowerAscii(displayName);
@@ -172,7 +170,7 @@ namespace autolayout::adapters {
     char buf[4096];
 
     while (running_.load()) {
-      struct pollfd pfd {};
+      struct pollfd pfd{};
       pfd.fd = pipeFd_;
       pfd.events = POLLIN;
       const int rc = ::poll(&pfd, 1, 100);
@@ -220,8 +218,7 @@ namespace autolayout::adapters {
           bool changed = false;
           {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (focus_.appId != parsed.focus->appId ||
-                focus_.windowId != parsed.focus->windowId ||
+            if (focus_.appId != parsed.focus->appId || focus_.windowId != parsed.focus->windowId ||
                 focus_.purpose != parsed.focus->purpose) {
               focus_ = *parsed.focus;
               changed = true;

@@ -183,9 +183,8 @@ TEST(EstimatorAndShadowTest, GuardBlocksAdversarialInShadowFsm) {
   CoreFsm fsm(cfg, loadAssetEstimator());
   fsm.onFocusChanged({"notes", "Notes", ContentPurpose::Normal});
 
-  const auto decisions =
-      feedWords(fsm, {"https://example.cz/prosim", "snake_case", "camelCase", "ok", "no", "cd",
-                      "ls"});
+  const auto decisions = feedWords(
+      fsm, {"https://example.cz/prosim", "snake_case", "camelCase", "ok", "no", "cd", "ls"});
   ASSERT_EQ(decisions.size(), 7U);
   for (const auto &d : decisions) {
     EXPECT_NE(d.guardVerdict, GuardVerdict::Allow) << "Should block: " << d.token;

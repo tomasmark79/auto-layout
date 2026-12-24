@@ -102,9 +102,7 @@ namespace autolayout::adapters {
   EvdevShadowCapture::EvdevShadowCapture(core::LayoutMap layoutMap)
       : layoutMap_(std::move(layoutMap)) {}
 
-  EvdevShadowCapture::~EvdevShadowCapture() {
-    stop();
-  }
+  EvdevShadowCapture::~EvdevShadowCapture() { stop(); }
 
   void EvdevShadowCapture::setActiveLayout(std::string_view xkbLayout) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -155,11 +153,10 @@ namespace autolayout::adapters {
 
     // Drop any open device whose path was deleted or replaced by a new inode.
     for (auto it = devices_.begin(); it != devices_.end();) {
-      struct stat pathSt {};
+      struct stat pathSt{};
       const bool exists = (::stat(it->path.c_str(), &pathSt) == 0);
-      const bool sameNode =
-          exists && static_cast<std::uint64_t>(pathSt.st_dev) == it->dev &&
-          static_cast<std::uint64_t>(pathSt.st_ino) == it->ino;
+      const bool sameNode = exists && static_cast<std::uint64_t>(pathSt.st_dev) == it->dev &&
+                            static_cast<std::uint64_t>(pathSt.st_ino) == it->ino;
       if (!sameNode) {
         if (logChanges) {
           std::cout << "[capture] detached " << it->path << std::endl;
@@ -180,16 +177,16 @@ namespace autolayout::adapters {
       }
       const std::string pathStr = entry.path().string();
 
-      struct stat st {};
+      struct stat st{};
       if (::stat(pathStr.c_str(), &st) != 0) {
         continue;
       }
       const auto devId = static_cast<std::uint64_t>(st.st_dev);
       const auto inoId = static_cast<std::uint64_t>(st.st_ino);
 
-      const bool alreadyOpen = std::any_of(devices_.begin(), devices_.end(), [&](const OpenDevice &d) {
-        return d.dev == devId && d.ino == inoId;
-      });
+      const bool alreadyOpen =
+          std::any_of(devices_.begin(), devices_.end(),
+                      [&](const OpenDevice &d) { return d.dev == devId && d.ino == inoId; });
       if (alreadyOpen) {
         continue;
       }
@@ -198,7 +195,7 @@ namespace autolayout::adapters {
       if (fd < 0) {
         continue;
       }
-      struct stat fdSt {};
+      struct stat fdSt{};
       if (::fstat(fd, &fdSt) != 0 || !isKeyboardDevice(fd)) {
         ::close(fd);
         continue;
@@ -353,7 +350,7 @@ namespace autolayout::adapters {
             continue;
           }
 
-          struct input_event ev {};
+          struct input_event ev{};
           while (true) {
             const ssize_t n = ::read(devFd, &ev, sizeof(ev));
             if (n < 0) {

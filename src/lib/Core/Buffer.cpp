@@ -2,17 +2,11 @@
 
 namespace autolayout::core {
 
-  std::uint64_t LineBuffer::generationId() const noexcept {
-    return generationId_;
-  }
+  std::uint64_t LineBuffer::generationId() const noexcept { return generationId_; }
 
-  const std::string &LineBuffer::currentToken() const noexcept {
-    return currentToken_;
-  }
+  const std::string &LineBuffer::currentToken() const noexcept { return currentToken_; }
 
-  const std::vector<std::string> &LineBuffer::words() const noexcept {
-    return words_;
-  }
+  const std::vector<std::string> &LineBuffer::words() const noexcept { return words_; }
 
   const std::optional<UndoTransaction> &LineBuffer::undoTransaction() const noexcept {
     return undoTx_;
@@ -63,9 +57,7 @@ namespace autolayout::core {
     ++generationId_;
   }
 
-  void LineBuffer::recordUndo(UndoTransaction tx) {
-    undoTx_ = std::move(tx);
-  }
+  void LineBuffer::recordUndo(UndoTransaction tx) { undoTx_ = std::move(tx); }
 
   std::optional<UndoTransaction> LineBuffer::consumeUndo() {
     if (!undoTx_.has_value()) {
@@ -77,9 +69,7 @@ namespace autolayout::core {
     return tx;
   }
 
-  void LineBuffer::invalidateUndo() noexcept {
-    undoTx_.reset();
-  }
+  void LineBuffer::invalidateUndo() noexcept { undoTx_.reset(); }
 
   void LineBuffer::suppressToken(std::string_view token) {
     if (!token.empty()) {
@@ -91,8 +81,6 @@ namespace autolayout::core {
     return suppressedTokens_.contains(std::string(token));
   }
 
-  void LineBuffer::clearSuppressed() {
-    suppressedTokens_.clear();
-  }
+  void LineBuffer::clearSuppressed() { suppressedTokens_.clear(); }
 
 } // namespace autolayout::core

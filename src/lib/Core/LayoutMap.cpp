@@ -42,18 +42,8 @@ namespace autolayout::core {
     p.displayName = "Czech (czenglish)";
     p.isQwerty = true;
     p.usToLocal = {
-        {"1", "ť"},
-        {"2", "ě"},
-        {"3", "š"},
-        {"4", "č"},
-        {"5", "ř"},
-        {"6", "ž"},
-        {"7", "ý"},
-        {"8", "á"},
-        {"9", "í"},
-        {"0", "é"},
-        {"[", "ú"},
-        {";", "ů"},
+        {"1", "ť"}, {"2", "ě"}, {"3", "š"}, {"4", "č"}, {"5", "ř"}, {"6", "ž"},
+        {"7", "ý"}, {"8", "á"}, {"9", "í"}, {"0", "é"}, {"[", "ú"}, {";", "ů"},
     };
     p.raltDiacritics = {
         {"t", "ť"},
@@ -64,9 +54,7 @@ namespace autolayout::core {
     return p;
   }
 
-  const protocol::LayoutProfile &LayoutMap::profile() const noexcept {
-    return profile_;
-  }
+  const protocol::LayoutProfile &LayoutMap::profile() const noexcept { return profile_; }
 
   std::string LayoutMap::mapUsToLocal(std::string_view utf8) const {
     std::string out;
@@ -76,7 +64,8 @@ namespace autolayout::core {
       const std::size_t len = utf8CharLength(static_cast<unsigned char>(utf8[i]));
       const std::size_t clampedLen = (i + len <= utf8.size()) ? len : (utf8.size() - i);
       const std::string_view ch = utf8.substr(i, clampedLen);
-      if (const auto it = profile_.usToLocal.find(std::string(ch)); it != profile_.usToLocal.end()) {
+      if (const auto it = profile_.usToLocal.find(std::string(ch));
+          it != profile_.usToLocal.end()) {
         out.append(it->second);
       } else {
         out.append(ch);

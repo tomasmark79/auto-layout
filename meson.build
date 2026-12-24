@@ -17,6 +17,7 @@ lib_name = 'AutoLayoutLib'
 # Build/target flags
 is_wasm = meson.get_external_property('system', host_machine.system()) == 'emscripten'
 is_windows = host_machine.system() == 'windows'
+is_linux = host_machine.system() == 'linux' and not is_wasm
 is_cross = meson.is_cross_build()
 is_native = not is_cross and not is_wasm and not is_windows
 fmt_header_only = is_wasm or is_windows or is_cross
@@ -110,7 +111,7 @@ lib_sources = [
   'src/lib/Utils/String/StringFormatter.cpp',
 ]
 
-if is_native
+if is_linux
   lib_sources += [
     'src/lib/Adapters/UmbrielAdapter.cpp',
     'src/lib/Adapters/EvdevShadowCapture.cpp',

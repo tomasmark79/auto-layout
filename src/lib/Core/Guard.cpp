@@ -76,10 +76,8 @@ namespace autolayout::core {
     case protocol::ContentPurpose::Code:
     case protocol::ContentPurpose::Url:
     case protocol::ContentPurpose::Email:
-    case protocol::ContentPurpose::Number:
-      return true;
-    case protocol::ContentPurpose::Normal:
-      return false;
+    case protocol::ContentPurpose::Number: return true;
+    case protocol::ContentPurpose::Normal: return false;
     }
     return true;
   }
@@ -89,8 +87,8 @@ namespace autolayout::core {
       return true;
     }
     static const std::unordered_set<std::string> kAmbiguous = {
-        "ok", "no", "do", "to", "by", "od", "hi", "cd", "ls", "na", "se",
-        "a",  "i",  "k",  "o",  "s",  "u",  "v",  "z",
+        "ok", "no", "do", "to", "by", "od", "hi", "cd", "ls", "na",
+        "se", "a",  "i",  "k",  "o",  "s",  "u",  "v",  "z",
     };
     return kAmbiguous.contains(toLowerAscii(token));
   }
@@ -115,7 +113,8 @@ namespace autolayout::core {
     }
 
     // CLI flags
-    if (startsWith(token, "--") || (token.size() >= 2 && token[0] == '-' && std::isalpha(static_cast<unsigned char>(token[1])))) {
+    if (startsWith(token, "--") || (token.size() >= 2 && token[0] == '-' &&
+                                    std::isalpha(static_cast<unsigned char>(token[1])))) {
       return true;
     }
 
@@ -153,9 +152,9 @@ namespace autolayout::core {
   }
 
   protocol::GuardVerdict
-  ContextGuard::evaluateContext(const protocol::FocusContext &focus, bool paused,
-                                const std::unordered_set<std::string> &sessionBlocked,
-                                const std::unordered_set<std::string> &persistentBlocked) {
+      ContextGuard::evaluateContext(const protocol::FocusContext &focus, bool paused,
+                                    const std::unordered_set<std::string> &sessionBlocked,
+                                    const std::unordered_set<std::string> &persistentBlocked) {
     if (paused) {
       return protocol::GuardVerdict::BlockPaused;
     }
@@ -179,8 +178,7 @@ namespace autolayout::core {
     return protocol::GuardVerdict::Allow;
   }
 
-  std::optional<std::vector<std::string>>
-  EgressSanitizer::sanitizeForExternalPredictor(
+  std::optional<std::vector<std::string>> EgressSanitizer::sanitizeForExternalPredictor(
       const protocol::FocusContext &focus, const std::vector<std::string> &words,
       std::size_t maxWords, bool paused, const std::unordered_set<std::string> &sessionBlocked,
       const std::unordered_set<std::string> &persistentBlocked) {

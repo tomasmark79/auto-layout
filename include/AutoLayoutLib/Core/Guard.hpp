@@ -14,9 +14,9 @@ namespace autolayout::core {
   class ContextGuard {
   public:
     [[nodiscard]] static protocol::GuardVerdict
-    evaluateContext(const protocol::FocusContext &focus, bool paused,
-                    const std::unordered_set<std::string> &sessionBlocked,
-                    const std::unordered_set<std::string> &persistentBlocked);
+        evaluateContext(const protocol::FocusContext &focus, bool paused,
+                        const std::unordered_set<std::string> &sessionBlocked,
+                        const std::unordered_set<std::string> &persistentBlocked);
 
     [[nodiscard]] static protocol::GuardVerdict evaluateToken(std::string_view token);
 
@@ -31,12 +31,10 @@ namespace autolayout::core {
     /// Returns std::nullopt when egress is forbidden (sensitive field, terminal,
     /// code, paused, or suppressed app). Otherwise keeps only trailing safe words
     /// after the last technical token, capped at @p maxWords.
-    [[nodiscard]] static std::optional<std::vector<std::string>>
-    sanitizeForExternalPredictor(const protocol::FocusContext &focus,
-                                 const std::vector<std::string> &words, std::size_t maxWords,
-                                 bool paused,
-                                 const std::unordered_set<std::string> &sessionBlocked,
-                                 const std::unordered_set<std::string> &persistentBlocked);
+    [[nodiscard]] static std::optional<std::vector<std::string>> sanitizeForExternalPredictor(
+        const protocol::FocusContext &focus, const std::vector<std::string> &words,
+        std::size_t maxWords, bool paused, const std::unordered_set<std::string> &sessionBlocked,
+        const std::unordered_set<std::string> &persistentBlocked);
   };
 
 } // namespace autolayout::core

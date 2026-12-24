@@ -10,8 +10,7 @@ namespace autolayout::core {
       return a.kind == b.kind && a.mode == b.mode && a.detectedLang == b.detectedLang &&
              a.activeLayout == b.activeLayout && a.bypassReason == b.bypassReason &&
              a.suppressionScope == b.suppressionScope &&
-             a.remainingPauseSeconds == b.remainingPauseSeconds &&
-             a.offlineOnly == b.offlineOnly;
+             a.remainingPauseSeconds == b.remainingPauseSeconds && a.offlineOnly == b.offlineOnly;
     }
 
     bool isSentencePunctuation(std::string_view utf8) noexcept {
@@ -22,10 +21,8 @@ namespace autolayout::core {
       if (token.empty() || ContextGuard::isTechnicalToken(token)) {
         return true;
       }
-      if (token.find('/') != std::string_view::npos ||
-          token.find(':') != std::string_view::npos ||
-          token.find('@') != std::string_view::npos ||
-          token.find('_') != std::string_view::npos ||
+      if (token.find('/') != std::string_view::npos || token.find(':') != std::string_view::npos ||
+          token.find('@') != std::string_view::npos || token.find('_') != std::string_view::npos ||
           token.find('\\') != std::string_view::npos) {
         return true;
       }
@@ -72,29 +69,17 @@ namespace autolayout::core {
     indicator_.offlineOnly = config_.offlineOnly;
   }
 
-  FsmState CoreFsm::state() const noexcept {
-    return state_;
-  }
+  FsmState CoreFsm::state() const noexcept { return state_; }
 
-  const protocol::DaemonConfig &CoreFsm::config() const noexcept {
-    return config_;
-  }
+  const protocol::DaemonConfig &CoreFsm::config() const noexcept { return config_; }
 
-  const protocol::DaemonIndicatorState &CoreFsm::indicator() const noexcept {
-    return indicator_;
-  }
+  const protocol::DaemonIndicatorState &CoreFsm::indicator() const noexcept { return indicator_; }
 
-  const LineBuffer &CoreFsm::buffer() const noexcept {
-    return buffer_;
-  }
+  const LineBuffer &CoreFsm::buffer() const noexcept { return buffer_; }
 
-  const protocol::FocusContext &CoreFsm::focus() const noexcept {
-    return focus_;
-  }
+  const protocol::FocusContext &CoreFsm::focus() const noexcept { return focus_; }
 
-  bool CoreFsm::isPaused() const noexcept {
-    return paused_;
-  }
+  bool CoreFsm::isPaused() const noexcept { return paused_; }
 
   const std::unordered_set<std::string> &CoreFsm::sessionBlockedApps() const noexcept {
     return sessionBlockedApps_;
@@ -145,8 +130,8 @@ namespace autolayout::core {
     // Apps like Sticky Notes update their window title on every keystroke.
     // Do not flush the typing buffer or reset sentence language unless the
     // focused window identity or content purpose actually changed.
-    if (!focus_.appId.empty() && focus.appId == focus_.appId &&
-        focus.windowId == focus_.windowId && focus.purpose == focus_.purpose) {
+    if (!focus_.appId.empty() && focus.appId == focus_.appId && focus.windowId == focus_.windowId &&
+        focus.purpose == focus_.purpose) {
       focus_.windowTitle = focus.windowTitle;
       return result;
     }
@@ -286,15 +271,17 @@ namespace autolayout::core {
       } else {
         decision.guardVerdict = ContextGuard::evaluateToken(token);
         if (decision.guardVerdict != protocol::GuardVerdict::Allow) {
-          decision.reasonFeatures.emplace_back(std::string(protocol::toString(decision.guardVerdict)));
+          decision.reasonFeatures.emplace_back(
+              std::string(protocol::toString(decision.guardVerdict)));
           state_ = FsmState::Idle;
         } else {
-          const EstimationResult est =
-              estimator_.evaluate(token, recentWords, indicator_.activeLayout, indicator_.detectedLang);
+          const EstimationResult est = estimator_.evaluate(
+              token, recentWords, indicator_.activeLayout, indicator_.detectedLang);
           decision.detectedLang = est.detectedLang;
           decision.confidence = est.confidence;
           decision.plannedEdit = est.plannedEdit;
-          decision.targetLayout = est.shouldSwitchLayout ? est.targetLayout : indicator_.activeLayout;
+          decision.targetLayout =
+              est.shouldSwitchLayout ? est.targetLayout : indicator_.activeLayout;
           decision.reasonFeatures = est.reasonFeatures;
 
           if (est.detectedLang != protocol::Language::Unknown && est.confidence >= 0.7) {
@@ -328,8 +315,8 @@ namespace autolayout::core {
       paused_ = false;
       pauseUntilSeconds_.reset();
       buffer_.flush();
-      const auto verdict =
-          ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_, persistentBlockedApps_);
+      const auto verdict = ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_,
+                                                         persistentBlockedApps_);
       state_ = (verdict == protocol::GuardVerdict::Allow) ? FsmState::Idle : FsmState::Bypassed;
       refreshIndicator(nowSeconds, result.indicatorChanged);
     } else if (paused_ && pauseUntilSeconds_.has_value()) {
@@ -361,8 +348,8 @@ namespace autolayout::core {
       paused_ = false;
       pauseUntilSeconds_.reset();
       buffer_.flush();
-      const auto verdict =
-          ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_, persistentBlockedApps_);
+      const auto verdict = ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_,
+                                                         persistentBlockedApps_);
       state_ = (verdict == protocol::GuardVerdict::Allow) ? FsmState::Idle : FsmState::Bypassed;
       refreshIndicator(nowSeconds, result.indicatorChanged);
       break;
@@ -372,8 +359,8 @@ namespace autolayout::core {
         paused_ = false;
         pauseUntilSeconds_.reset();
         buffer_.flush();
-        const auto verdict =
-            ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_, persistentBlockedApps_);
+        const auto verdict = ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_,
+                                                           persistentBlockedApps_);
         state_ = (verdict == protocol::GuardVerdict::Allow) ? FsmState::Idle : FsmState::Bypassed;
       } else {
         paused_ = true;
@@ -411,8 +398,8 @@ namespace autolayout::core {
         sessionBlockedApps_.erase(target);
         persistentBlockedApps_.erase(target);
       }
-      const auto verdict =
-          ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_, persistentBlockedApps_);
+      const auto verdict = ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_,
+                                                         persistentBlockedApps_);
       state_ = (verdict == protocol::GuardVerdict::Allow) ? FsmState::Idle : FsmState::Bypassed;
       refreshIndicator(nowSeconds, result.indicatorChanged);
       break;

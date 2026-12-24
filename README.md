@@ -187,7 +187,7 @@ This repository was bootstrapped from the **NixonCpp** C++20/Meson/Nix template.
 - [Original template README (NixonCpp)](docs/template-readme.md)
 - [Build targets and packaging](docs/build-targets.md) — native Linux, ARM64, Windows, and WebAssembly cross-builds.
 - [Debugging](docs/debugging.md) — native debugging with GDB and browser debugging with C++ source maps.
-- [Development tools](docs/development-tools.md) — tests, formatting, static analysis, sanitizers, and editor integration.
+- [Development tools](docs/development-tools.md) — tests, formatting, static analysis, sanitizers, CI workflows and troubleshooting, and editor integration.
 
 ## Support
 

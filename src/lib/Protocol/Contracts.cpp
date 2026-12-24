@@ -22,117 +22,81 @@ namespace autolayout::protocol {
 
   std::string_view toString(OperationMode mode) noexcept {
     switch (mode) {
-    case OperationMode::Shadow:
-      return "shadow";
-    case OperationMode::Assist:
-      return "assist";
-    case OperationMode::Auto:
-      return "auto";
+    case OperationMode::Shadow: return "shadow";
+    case OperationMode::Assist: return "assist";
+    case OperationMode::Auto: return "auto";
     }
     return "shadow";
   }
 
   std::string_view toString(Language lang) noexcept {
     switch (lang) {
-    case Language::Unknown:
-      return "unknown";
-    case Language::En:
-      return "en";
-    case Language::Cz:
-      return "cz";
+    case Language::Unknown: return "unknown";
+    case Language::En: return "en";
+    case Language::Cz: return "cz";
     }
     return "unknown";
   }
 
   std::string_view toString(ContentPurpose purpose) noexcept {
     switch (purpose) {
-    case ContentPurpose::Normal:
-      return "normal";
-    case ContentPurpose::Password:
-      return "password";
-    case ContentPurpose::Pin:
-      return "pin";
-    case ContentPurpose::Terminal:
-      return "terminal";
-    case ContentPurpose::Code:
-      return "code";
-    case ContentPurpose::Url:
-      return "url";
-    case ContentPurpose::Email:
-      return "email";
-    case ContentPurpose::Number:
-      return "number";
+    case ContentPurpose::Normal: return "normal";
+    case ContentPurpose::Password: return "password";
+    case ContentPurpose::Pin: return "pin";
+    case ContentPurpose::Terminal: return "terminal";
+    case ContentPurpose::Code: return "code";
+    case ContentPurpose::Url: return "url";
+    case ContentPurpose::Email: return "email";
+    case ContentPurpose::Number: return "number";
     }
     return "normal";
   }
 
   std::string_view toString(GuardVerdict verdict) noexcept {
     switch (verdict) {
-    case GuardVerdict::Allow:
-      return "allow";
-    case GuardVerdict::BlockSensitiveField:
-      return "block_sensitive_field";
-    case GuardVerdict::BlockTechnicalToken:
-      return "block_technical_token";
-    case GuardVerdict::BlockAmbiguousShort:
-      return "block_ambiguous_short";
-    case GuardVerdict::BlockPaused:
-      return "block_paused";
-    case GuardVerdict::BlockAppSuppressed:
-      return "block_app_suppressed";
+    case GuardVerdict::Allow: return "allow";
+    case GuardVerdict::BlockSensitiveField: return "block_sensitive_field";
+    case GuardVerdict::BlockTechnicalToken: return "block_technical_token";
+    case GuardVerdict::BlockAmbiguousShort: return "block_ambiguous_short";
+    case GuardVerdict::BlockPaused: return "block_paused";
+    case GuardVerdict::BlockAppSuppressed: return "block_app_suppressed";
     }
     return "allow";
   }
 
   std::string_view toString(IndicatorKind kind) noexcept {
     switch (kind) {
-    case IndicatorKind::Active:
-      return "active";
-    case IndicatorKind::GuardBypassed:
-      return "guard_bypassed";
-    case IndicatorKind::AppSuppressed:
-      return "app_suppressed";
-    case IndicatorKind::Paused:
-      return "paused";
+    case IndicatorKind::Active: return "active";
+    case IndicatorKind::GuardBypassed: return "guard_bypassed";
+    case IndicatorKind::AppSuppressed: return "app_suppressed";
+    case IndicatorKind::Paused: return "paused";
     }
     return "active";
   }
 
   std::string_view toString(SuppressionScope scope) noexcept {
     switch (scope) {
-    case SuppressionScope::Session:
-      return "session";
-    case SuppressionScope::Persistent:
-      return "persistent";
+    case SuppressionScope::Session: return "session";
+    case SuppressionScope::Persistent: return "persistent";
     }
     return "session";
   }
 
   std::string_view toString(ControlCommandType type) noexcept {
     switch (type) {
-    case ControlCommandType::Pause:
-      return "pause";
-    case ControlCommandType::Resume:
-      return "resume";
-    case ControlCommandType::ToggleKillSwitch:
-      return "toggle_kill_switch";
-    case ControlCommandType::SuppressApp:
-      return "suppress_app";
-    case ControlCommandType::UnsuppressApp:
-      return "unsuppress_app";
-    case ControlCommandType::UndoLast:
-      return "undo_last";
-    case ControlCommandType::SetMode:
-      return "set_mode";
-    case ControlCommandType::GetStatus:
-      return "get_status";
+    case ControlCommandType::Pause: return "pause";
+    case ControlCommandType::Resume: return "resume";
+    case ControlCommandType::ToggleKillSwitch: return "toggle_kill_switch";
+    case ControlCommandType::SuppressApp: return "suppress_app";
+    case ControlCommandType::UnsuppressApp: return "unsuppress_app";
+    case ControlCommandType::UndoLast: return "undo_last";
+    case ControlCommandType::SetMode: return "set_mode";
+    case ControlCommandType::GetStatus: return "get_status";
     }
     return "get_status";
   }
 
-  void to_json(nlohmann::json &j, const OperationMode &v) {
-    j = toString(v);
-  }
+  void to_json(nlohmann::json &j, const OperationMode &v) { j = toString(v); }
 
   void from_json(const nlohmann::json &j, OperationMode &v) {
     v = parseEnum<OperationMode>(j.get<std::string>(),
@@ -142,21 +106,15 @@ namespace autolayout::protocol {
                                  "OperationMode");
   }
 
-  void to_json(nlohmann::json &j, const Language &v) {
-    j = toString(v);
-  }
+  void to_json(nlohmann::json &j, const Language &v) { j = toString(v); }
 
   void from_json(const nlohmann::json &j, Language &v) {
-    v = parseEnum<Language>(j.get<std::string>(),
-                            {{"unknown", Language::Unknown},
-                             {"en", Language::En},
-                             {"cz", Language::Cz}},
-                            "Language");
+    v = parseEnum<Language>(
+        j.get<std::string>(),
+        {{"unknown", Language::Unknown}, {"en", Language::En}, {"cz", Language::Cz}}, "Language");
   }
 
-  void to_json(nlohmann::json &j, const ContentPurpose &v) {
-    j = toString(v);
-  }
+  void to_json(nlohmann::json &j, const ContentPurpose &v) { j = toString(v); }
 
   void from_json(const nlohmann::json &j, ContentPurpose &v) {
     v = parseEnum<ContentPurpose>(j.get<std::string>(),
@@ -171,9 +129,7 @@ namespace autolayout::protocol {
                                   "ContentPurpose");
   }
 
-  void to_json(nlohmann::json &j, const GuardVerdict &v) {
-    j = toString(v);
-  }
+  void to_json(nlohmann::json &j, const GuardVerdict &v) { j = toString(v); }
 
   void from_json(const nlohmann::json &j, GuardVerdict &v) {
     v = parseEnum<GuardVerdict>(j.get<std::string>(),
@@ -186,9 +142,7 @@ namespace autolayout::protocol {
                                 "GuardVerdict");
   }
 
-  void to_json(nlohmann::json &j, const IndicatorKind &v) {
-    j = toString(v);
-  }
+  void to_json(nlohmann::json &j, const IndicatorKind &v) { j = toString(v); }
 
   void from_json(const nlohmann::json &j, IndicatorKind &v) {
     v = parseEnum<IndicatorKind>(j.get<std::string>(),
@@ -199,20 +153,16 @@ namespace autolayout::protocol {
                                  "IndicatorKind");
   }
 
-  void to_json(nlohmann::json &j, const SuppressionScope &v) {
-    j = toString(v);
-  }
+  void to_json(nlohmann::json &j, const SuppressionScope &v) { j = toString(v); }
 
   void from_json(const nlohmann::json &j, SuppressionScope &v) {
-    v = parseEnum<SuppressionScope>(j.get<std::string>(),
-                                    {{"session", SuppressionScope::Session},
-                                     {"persistent", SuppressionScope::Persistent}},
-                                    "SuppressionScope");
+    v = parseEnum<SuppressionScope>(
+        j.get<std::string>(),
+        {{"session", SuppressionScope::Session}, {"persistent", SuppressionScope::Persistent}},
+        "SuppressionScope");
   }
 
-  void to_json(nlohmann::json &j, const ControlCommandType &v) {
-    j = toString(v);
-  }
+  void to_json(nlohmann::json &j, const ControlCommandType &v) { j = toString(v); }
 
   void from_json(const nlohmann::json &j, ControlCommandType &v) {
     v = parseEnum<ControlCommandType>(j.get<std::string>(),
@@ -245,14 +195,10 @@ namespace autolayout::protocol {
 
   void to_json(nlohmann::json &j, const KeyStrokeEvent &v) {
     j = nlohmann::json{
-        {"scancode", v.scancode},
-        {"keysym", v.keysym},
-        {"utf8", v.utf8},
-        {"ctrl", v.ctrl},
-        {"alt", v.alt},
-        {"super", v.super},
-        {"shift", v.shift},
-        {"timestamp_ms", v.timestampMs},
+        {"scancode", v.scancode}, {"keysym", v.keysym},
+        {"utf8", v.utf8},         {"ctrl", v.ctrl},
+        {"alt", v.alt},           {"super", v.super},
+        {"shift", v.shift},       {"timestamp_ms", v.timestampMs},
     };
   }
 
@@ -327,7 +273,8 @@ namespace autolayout::protocol {
         {"confidence", v.confidence},
         {"guard_verdict", v.guardVerdict},
         {"reason_features", v.reasonFeatures},
-        {"planned_edit", v.plannedEdit.has_value() ? nlohmann::json(*v.plannedEdit) : nlohmann::json(nullptr)},
+        {"planned_edit",
+         v.plannedEdit.has_value() ? nlohmann::json(*v.plannedEdit) : nlohmann::json(nullptr)},
         {"mode", v.mode},
     };
   }
@@ -354,7 +301,8 @@ namespace autolayout::protocol {
   void to_json(nlohmann::json &j, const ControlCommand &v) {
     j = nlohmann::json{
         {"type", v.type},
-        {"duration_seconds", v.durationSeconds.has_value() ? nlohmann::json(*v.durationSeconds) : nlohmann::json(nullptr)},
+        {"duration_seconds", v.durationSeconds.has_value() ? nlohmann::json(*v.durationSeconds)
+                                                           : nlohmann::json(nullptr)},
         {"scope", v.scope.has_value() ? nlohmann::json(*v.scope) : nlohmann::json(nullptr)},
         {"app_id", v.appId.has_value() ? nlohmann::json(*v.appId) : nlohmann::json(nullptr)},
         {"mode", v.mode.has_value() ? nlohmann::json(*v.mode) : nlohmann::json(nullptr)},
@@ -391,9 +339,13 @@ namespace autolayout::protocol {
         {"mode", v.mode},
         {"detected_lang", v.detectedLang},
         {"active_layout", v.activeLayout},
-        {"bypass_reason", v.bypassReason.has_value() ? nlohmann::json(*v.bypassReason) : nlohmann::json(nullptr)},
-        {"suppression_scope", v.suppressionScope.has_value() ? nlohmann::json(*v.suppressionScope) : nlohmann::json(nullptr)},
-        {"remaining_pause_seconds", v.remainingPauseSeconds.has_value() ? nlohmann::json(*v.remainingPauseSeconds) : nlohmann::json(nullptr)},
+        {"bypass_reason",
+         v.bypassReason.has_value() ? nlohmann::json(*v.bypassReason) : nlohmann::json(nullptr)},
+        {"suppression_scope", v.suppressionScope.has_value() ? nlohmann::json(*v.suppressionScope)
+                                                             : nlohmann::json(nullptr)},
+        {"remaining_pause_seconds", v.remainingPauseSeconds.has_value()
+                                        ? nlohmann::json(*v.remainingPauseSeconds)
+                                        : nlohmann::json(nullptr)},
         {"offline_only", v.offlineOnly},
     };
   }

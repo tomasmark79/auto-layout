@@ -35,9 +35,7 @@ namespace {
 
   std::atomic<bool> gStopSignal{false};
 
-  void handleStopSignal(int /*sig*/) {
-    gStopSignal.store(true);
-  }
+  void handleStopSignal(int /*sig*/) { gStopSignal.store(true); }
 
   std::size_t utf8CodepointLength(unsigned char lead) noexcept {
     if ((lead & 0x80U) == 0U) {
@@ -92,7 +90,7 @@ namespace {
   }
 
   LoadedEstimator
-  loadEstimator(const std::shared_ptr<autolayout::assets::IAssetManager> &assetManager) {
+      loadEstimator(const std::shared_ptr<autolayout::assets::IAssetManager> &assetManager) {
     const std::string assetsDir = assetManager ? assetManager->getAssetsPath().string() : "assets";
 
     auto layoutProfile = autolayout::core::LayoutMap::makeCzenglishProfile();
@@ -107,7 +105,8 @@ namespace {
 
     std::string dictSource = "builtin";
     std::vector<std::filesystem::path> dictCandidates;
-    if (const char *envDir = std::getenv("AUTO_LAYOUT_DICT_DIR"); envDir != nullptr && envDir[0] != '\0') {
+    if (const char *envDir = std::getenv("AUTO_LAYOUT_DICT_DIR");
+        envDir != nullptr && envDir[0] != '\0') {
       dictCandidates.emplace_back(envDir);
     }
     dictCandidates.emplace_back(std::filesystem::path(assetsDir) / "dicts");
@@ -224,16 +223,16 @@ namespace {
         continue;
       }
       if (line == ":pause") {
-        fsm.onControlCommand({ControlCommandType::Pause, std::nullopt, std::nullopt, std::nullopt,
-                              std::nullopt},
-                             tick++);
+        fsm.onControlCommand(
+            {ControlCommandType::Pause, std::nullopt, std::nullopt, std::nullopt, std::nullopt},
+            tick++);
         std::cout << nlohmann::json(fsm.indicator()).dump() << '\n';
         continue;
       }
       if (line == ":resume") {
-        fsm.onControlCommand({ControlCommandType::Resume, std::nullopt, std::nullopt, std::nullopt,
-                              std::nullopt},
-                             tick++);
+        fsm.onControlCommand(
+            {ControlCommandType::Resume, std::nullopt, std::nullopt, std::nullopt, std::nullopt},
+            tick++);
         std::cout << nlohmann::json(fsm.indicator()).dump() << '\n';
         continue;
       }
@@ -244,7 +243,8 @@ namespace {
         }
         const std::string normalized = normalizeLayoutAlias(rawLayout);
         if (normalized.empty()) {
-          std::cout << "  unknown layout '" << rawLayout << "' (valid: us, cze / aliases: en, cz, czenglish)\n";
+          std::cout << "  unknown layout '" << rawLayout
+                    << "' (valid: us, cze / aliases: en, cz, czenglish)\n";
           continue;
         }
         fsm.onLayoutChanged(normalized);
@@ -279,8 +279,7 @@ namespace {
 
       const auto decisions = feedLine(fsm, line);
       if (decisions.empty()) {
-        std::cout << "  (no tokens emitted — indicator=" << toString(fsm.indicator().kind)
-                  << ")\n";
+        std::cout << "  (no tokens emitted — indicator=" << toString(fsm.indicator().kind) << ")\n";
         continue;
       }
       for (const auto &d : decisions) {
@@ -338,10 +337,8 @@ namespace {
     }
 
     const nlohmann::json summary = {
-        {"total_tokens", totalTokens},
-        {"guard_blocked", guardBlocked},
-        {"planned_edits", plannedEdits},
-        {"planned_switches", plannedSwitches},
+        {"total_tokens", totalTokens},   {"guard_blocked", guardBlocked},
+        {"planned_edits", plannedEdits}, {"planned_switches", plannedSwitches},
         {"decisions", decisionsJson},
     };
     std::cout << summary.dump(2) << '\n';
@@ -471,9 +468,9 @@ namespace {
     UmbrielAdapter umbriel;
     EvdevShadowCapture capture(layoutMap);
     ReverseCorrector corrector;
-    WtypeTextInjector injector(
-        [&](std::uint64_t expectedGen) { return fsm.buffer().generationId() == expectedGen; },
-        &isInjecting);
+    WtypeTextInjector injector([&](std::uint64_t expectedGen) {
+      return fsm.buffer().generationId() == expectedGen;
+    }, &isInjecting);
 
     umbriel.onFocusChanged([&](const FocusContext &focus) {
       std::lock_guard<std::mutex> lock(fsmMutex);
@@ -546,9 +543,8 @@ namespace {
         d.targetLayout = d.activeLayout;
       }
 
-      const bool shouldApply =
-          d.guardVerdict == GuardVerdict::Allow && d.confidence >= 0.90 &&
-          (d.plannedEdit.has_value() || d.targetLayout != d.activeLayout);
+      const bool shouldApply = d.guardVerdict == GuardVerdict::Allow && d.confidence >= 0.90 &&
+                               (d.plannedEdit.has_value() || d.targetLayout != d.activeLayout);
 
       if (shouldApply) {
         const auto outcome = corrector.applyDecision(fsm, d, injector, umbriel);
@@ -576,12 +572,13 @@ namespace {
       }
     });
 
-    std::cout << "AutoLayout live Phase 2 AUTO Mode (Umbriel/Wayland)\n"
-              << "Lexicon loaded: " << lexiconEntries << " entries (source: " << dictSource << ")\n"
-              << "Layout switching: " << (noSwitch ? "DISABLED (--no-switch)" : "ENABLED (us <-> cze)")
-              << "\n"
-              << "Shortcuts: Alt+Backspace = 1-step Undo | Ctrl+Alt+P = Kill-switch | Ctrl+C = Quit\n"
-              << std::flush;
+    std::cout
+        << "AutoLayout live Phase 2 AUTO Mode (Umbriel/Wayland)\n"
+        << "Lexicon loaded: " << lexiconEntries << " entries (source: " << dictSource << ")\n"
+        << "Layout switching: " << (noSwitch ? "DISABLED (--no-switch)" : "ENABLED (us <-> cze)")
+        << "\n"
+        << "Shortcuts: Alt+Backspace = 1-step Undo | Ctrl+Alt+P = Kill-switch | Ctrl+C = Quit\n"
+        << std::flush;
 
     if (!umbriel.start()) {
       std::cerr << "Warning: failed to start 'umbriel subscribe keyboard_layout,windows'\n";
@@ -636,9 +633,9 @@ int main(int argc, char **argv) {
                           "Live read-only Shadow Mode attached to Umbriel + evdev keyboards");
     options.add_options()("auto-umbriel",
                           "Live Phase 2 Auto Mode on Umbriel/Wayland (wtype + ReverseCorrector)");
-    options.add_options()("no-switch",
-                          "Disable automatic layout switching in --auto-umbriel");
-    options.add_options()("json", "Emit decision events as JSON lines (for --shadow-umbriel / --auto-umbriel)");
+    options.add_options()("no-switch", "Disable automatic layout switching in --auto-umbriel");
+    options.add_options()(
+        "json", "Emit decision events as JSON lines (for --shadow-umbriel / --auto-umbriel)");
     auto result = options.parse(argc, argv);
 
 #if !defined(__EMSCRIPTEN__)
@@ -692,12 +689,12 @@ int main(int argc, char **argv) {
         return EXIT_SUCCESS;
       }
 
-      auto ctx = UtilsFactory::createFullContext(
-          appName, LoggerConfig{.level = Level::LOG_WARNING,
-                                .enableFileLogging = false,
-                                .logFilePath = "application.log",
-                                .colorOutput = false,
-                                .appPrefix = appName});
+      auto ctx =
+          UtilsFactory::createFullContext(appName, LoggerConfig{.level = Level::LOG_WARNING,
+                                                                .enableFileLogging = false,
+                                                                .logFilePath = "application.log",
+                                                                .colorOutput = false,
+                                                                .appPrefix = appName});
       auto loaded = loadEstimator(ctx.assetManager);
       const auto layoutMap = loaded.estimator.layoutMap();
       core::CoreFsm fsm(cfg, std::move(loaded.estimator));
@@ -718,7 +715,8 @@ int main(int argc, char **argv) {
       if (shadowRepl) {
         return runShadowRepl(fsm, loaded.lexiconEntries, loaded.dictSource);
       }
-      const std::string replayLayout = normalizeLayoutAlias(result["replay-layout"].as<std::string>());
+      const std::string replayLayout =
+          normalizeLayoutAlias(result["replay-layout"].as<std::string>());
       if (!replayLayout.empty()) {
         fsm.onLayoutChanged(replayLayout);
       }

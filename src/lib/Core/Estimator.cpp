@@ -41,7 +41,7 @@ namespace autolayout::core {
       if (fd < 0) {
         return nullptr;
       }
-      struct stat st {};
+      struct stat st{};
       if (::fstat(fd, &st) != 0 || st.st_size <= 0) {
         ::close(fd);
         return nullptr;
@@ -205,7 +205,8 @@ namespace autolayout::core {
       out.reserve(input.size() + 2);
       if (len == 1) {
         out.push_back(static_cast<char>(std::toupper(lead)));
-      } else if (const auto it = kLowerToUpper.find(std::string(first)); it != kLowerToUpper.end()) {
+      } else if (const auto it = kLowerToUpper.find(std::string(first));
+                 it != kLowerToUpper.end()) {
         out.append(it->second);
       } else {
         out.append(first);
@@ -255,12 +256,11 @@ namespace autolayout::core {
 
     std::string stripCzechDiacritics(std::string_view input) {
       static const std::unordered_map<std::string, char> kStrip = {
-          {"á", 'a'}, {"č", 'c'}, {"ď", 'd'}, {"é", 'e'}, {"ě", 'e'},
-          {"í", 'i'}, {"ň", 'n'}, {"ó", 'o'}, {"ř", 'r'}, {"š", 's'},
-          {"ť", 't'}, {"ú", 'u'}, {"ů", 'u'}, {"ý", 'y'}, {"ž", 'z'},
-          {"Á", 'a'}, {"Č", 'c'}, {"Ď", 'd'}, {"É", 'e'}, {"Ě", 'e'},
-          {"Í", 'i'}, {"Ň", 'n'}, {"Ó", 'o'}, {"Ř", 'r'}, {"Š", 's'},
-          {"Ť", 't'}, {"Ú", 'u'}, {"Ů", 'u'}, {"Ý", 'y'}, {"Ž", 'z'},
+          {"á", 'a'}, {"č", 'c'}, {"ď", 'd'}, {"é", 'e'}, {"ě", 'e'}, {"í", 'i'},
+          {"ň", 'n'}, {"ó", 'o'}, {"ř", 'r'}, {"š", 's'}, {"ť", 't'}, {"ú", 'u'},
+          {"ů", 'u'}, {"ý", 'y'}, {"ž", 'z'}, {"Á", 'a'}, {"Č", 'c'}, {"Ď", 'd'},
+          {"É", 'e'}, {"Ě", 'e'}, {"Í", 'i'}, {"Ň", 'n'}, {"Ó", 'o'}, {"Ř", 'r'},
+          {"Š", 's'}, {"Ť", 't'}, {"Ú", 'u'}, {"Ů", 'u'}, {"Ý", 'y'}, {"Ž", 'z'},
       };
       std::string out;
       out.reserve(input.size());
@@ -270,7 +270,8 @@ namespace autolayout::core {
         const std::size_t len = std::min(utf8CharLen(lead), input.size() - i);
         if (len == 1) {
           out.push_back(static_cast<char>(std::tolower(lead)));
-        } else if (const auto it = kStrip.find(std::string(input.substr(i, len))); it != kStrip.end()) {
+        } else if (const auto it = kStrip.find(std::string(input.substr(i, len)));
+                   it != kStrip.end()) {
           out.push_back(it->second);
         } else {
           out.append(input.substr(i, len));
@@ -284,8 +285,8 @@ namespace autolayout::core {
       std::size_t count = 0;
       std::size_t i = 0;
       while (i < input.size()) {
-        const std::size_t len = std::min(utf8CharLen(static_cast<unsigned char>(input[i])),
-                                         input.size() - i);
+        const std::size_t len =
+            std::min(utf8CharLen(static_cast<unsigned char>(input[i])), input.size() - i);
         i += len;
         ++count;
       }
@@ -328,8 +329,7 @@ namespace autolayout::core {
     }
 
     bool endsWith(std::string_view text, std::string_view suffix) noexcept {
-      return text.size() >= suffix.size() &&
-             text.substr(text.size() - suffix.size()) == suffix;
+      return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
     }
 
     bool containsEnBigram(std::string_view lowerAscii) noexcept {
@@ -385,17 +385,30 @@ namespace autolayout::core {
   LexiconData LexiconData::makeBuiltinMinimal() {
     LexiconData data;
     data.enCommon = {
-        "please", "review", "this", "pull", "request", "before", "merge", "thanks", "hello",
-        "world",  "config", "build", "test", "commit", "branch", "server", "client", "system",
-        "layout", "keyboard", "window", "terminal", "desktop", "wayland", "nixos", "update",
+        "please",   "review",  "this",    "pull",   "request", "before",   "merge",
+        "thanks",   "hello",   "world",   "config", "build",   "test",     "commit",
+        "branch",   "server",  "client",  "system", "layout",  "keyboard", "window",
+        "terminal", "desktop", "wayland", "nixos",  "update",
     };
     data.czAsciiToDiacritics = {
-        {"prosim", "prosím"},     {"dekuji", "děkuji"},   {"dekuju", "děkuju"},
-        {"diky", "díky"},         {"jeste", "ještě"},     {"prilis", "příliš"},
-        {"zlutoucky", "žluťoučký"}, {"kun", "kůň"},       {"pouzivam", "používám"},
-        {"dobry", "dobrý"},       {"dobre", "dobře"},     {"muzu", "můžu"},
-        {"protoze", "protože"},   {"kdyz", "když"},       {"takze", "takže"},
-        {"uz", "už"},             {"ted", "teď"},         {"cestina", "čeština"},
+        {"prosim", "prosím"},
+        {"dekuji", "děkuji"},
+        {"dekuju", "děkuju"},
+        {"diky", "díky"},
+        {"jeste", "ještě"},
+        {"prilis", "příliš"},
+        {"zlutoucky", "žluťoučký"},
+        {"kun", "kůň"},
+        {"pouzivam", "používám"},
+        {"dobry", "dobrý"},
+        {"dobre", "dobře"},
+        {"muzu", "můžu"},
+        {"protoze", "protože"},
+        {"kdyz", "když"},
+        {"takze", "takže"},
+        {"uz", "už"},
+        {"ted", "teď"},
+        {"cestina", "čeština"},
     };
     for (const auto &[ascii, diac] : data.czAsciiToDiacritics) {
       data.czDiacriticWords.insert(diac);
@@ -486,13 +499,9 @@ namespace autolayout::core {
                                    LexiconData::makeBuiltinMinimal());
   }
 
-  const LayoutMap &LanguageLayoutEstimator::layoutMap() const noexcept {
-    return layoutMap_;
-  }
+  const LayoutMap &LanguageLayoutEstimator::layoutMap() const noexcept { return layoutMap_; }
 
-  const std::string &LanguageLayoutEstimator::enLayout() const noexcept {
-    return enLayout_;
-  }
+  const std::string &LanguageLayoutEstimator::enLayout() const noexcept { return enLayout_; }
 
   double LanguageLayoutEstimator::scoreSingleWord(std::string_view word, bool *outIsCzLexicon,
                                                   bool *outIsEnLexicon) const {
@@ -546,8 +555,8 @@ namespace autolayout::core {
     // 1) Numeric/symbol mismatch typed on Czech layout (e.g. ťěšč -> 1234, č04 -> 404).
     // Require >= 2 codepoints so standalone diacritic keystrokes (e.g. "í") are never rewritten
     // to digits ("9"), and guard against real Czech top-row diacritic words (e.g. "šíří").
-    if (activeLayout == czLayout && countCodepoints(token) >= 2 &&
-        containsCzechDiacritic(token) && !lexicon_.isCzDiacriticWord(lowerRaw)) {
+    if (activeLayout == czLayout && countCodepoints(token) >= 2 && containsCzechDiacritic(token) &&
+        !lexicon_.isCzDiacriticWord(lowerRaw)) {
       const std::string mappedUs = layoutMap_.mapLocalToUs(token);
       if (mappedUs != token && isAllDigitsOrAsciiPunct(mappedUs)) {
         res.detectedLang = protocol::Language::Unknown;

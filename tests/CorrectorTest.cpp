@@ -25,13 +25,12 @@ namespace {
 
     bool replaceSurroundingText(std::size_t deleteCodepoints, std::string_view replacement,
                                 std::uint64_t /*expectedGenerationId*/) override {
-      log_.push_back("replace:" + std::to_string(deleteCodepoints) + ":" + std::string(replacement));
+      log_.push_back("replace:" + std::to_string(deleteCodepoints) + ":" +
+                     std::string(replacement));
       return allow_;
     }
 
-    bool supportsAtomicCommit() const noexcept override {
-      return true;
-    }
+    bool supportsAtomicCommit() const noexcept override { return true; }
 
   private:
     std::vector<std::string> &log_;
@@ -43,9 +42,7 @@ namespace {
     explicit MockLayoutBackend(std::vector<std::string> &log, std::string initial = "us")
         : log_(log), layout_(std::move(initial)) {}
 
-    std::string currentLayout() const override {
-      return layout_;
-    }
+    std::string currentLayout() const override { return layout_; }
 
     bool switchLayout(std::string_view targetXkbLayout) override {
       log_.push_back("switch:" + std::string(targetXkbLayout));
