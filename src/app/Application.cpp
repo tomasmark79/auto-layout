@@ -633,6 +633,44 @@ namespace {
 #endif
   }
 
+  struct TrayLogRedirect {
+    std::ofstream file;
+    std::streambuf *oldCout{nullptr};
+    std::streambuf *oldCerr{nullptr};
+
+    explicit TrayLogRedirect(bool enable) {
+      if (!enable) {
+        return;
+      }
+      const auto exeDir = executableDirectory();
+      const auto logPath =
+          exeDir.empty() ? std::filesystem::path("auto-layout.log") : (exeDir / "auto-layout.log");
+      file.open(logPath, std::ios::out | std::ios::app);
+      if (file.is_open()) {
+        oldCout = std::cout.rdbuf(file.rdbuf());
+        oldCerr = std::cerr.rdbuf(file.rdbuf());
+      }
+    }
+
+    ~TrayLogRedirect() {
+      if (oldCout != nullptr) {
+        std::cout.rdbuf(oldCout);
+      }
+      if (oldCerr != nullptr) {
+        std::cerr.rdbuf(oldCerr);
+      }
+    }
+  };
+
+  std::string formatOptionalHkl(const std::optional<std::uint64_t> &hkl) {
+    if (!hkl.has_value()) {
+      return "<none>";
+    }
+    std::ostringstream oss;
+    oss << "0x" << std::hex << *hkl;
+    return oss.str();
+  }
+
   int runShadowWindows(autolayout::core::CoreFsm &fsm, std::size_t lexiconEntries,
                        const std::string &dictSource, bool jsonMode, bool enableTray) {
 #if !defined(_WIN32)
@@ -647,6 +685,7 @@ namespace {
     using namespace autolayout::adapters;
     using namespace autolayout::protocol;
 
+    TrayLogRedirect logRedirect(enableTray);
     gStopSignal.store(false);
     std::signal(SIGINT, handleStopSignal);
     std::signal(SIGTERM, handleStopSignal);
@@ -713,7 +752,9 @@ namespace {
     std::cout << "AutoLayout live Shadow Mode (Windows, strictly read-only)\n"
               << "Lexicon loaded: " << lexiconEntries << " entries (source: " << dictSource << ")\n"
               << "Czech target: first Czech keyboard in order"
-              << (layoutBackend.czHkl().has_value() ? " (detected)" : " (NOT FOUND)") << "\n"
+              << (layoutBackend.czHkl().has_value() ? " (detected)" : " (NOT FOUND)")
+              << " czHkl=" << formatOptionalHkl(layoutBackend.czHkl())
+              << " enHkl=" << formatOptionalHkl(layoutBackend.enHkl()) << "\n"
               << "Shortcuts: Ctrl+Alt+P = Kill-switch | Ctrl+C = Quit\n"
               << std::flush;
 
@@ -758,6 +799,7 @@ namespace {
     using namespace autolayout::core;
     using namespace autolayout::protocol;
 
+    TrayLogRedirect logRedirect(enableTray);
     gStopSignal.store(false);
     std::signal(SIGINT, handleStopSignal);
     std::signal(SIGTERM, handleStopSignal);
@@ -871,7 +913,9 @@ namespace {
         << "Layout switching: " << (noSwitch ? "DISABLED (--no-switch)" : "ENABLED (us <-> cze)")
         << "\n"
         << "Czech target: first Czech keyboard in order"
-        << (layoutBackend.czHkl().has_value() ? " (detected)" : " (NOT FOUND)") << "\n"
+        << (layoutBackend.czHkl().has_value() ? " (detected)" : " (NOT FOUND)")
+        << " czHkl=" << formatOptionalHkl(layoutBackend.czHkl())
+        << " enHkl=" << formatOptionalHkl(layoutBackend.enHkl()) << "\n"
         << "Shortcuts: Alt+Backspace = 1-step Undo | Ctrl+Alt+P = Kill-switch | Ctrl+C = Quit\n"
         << std::flush;
 

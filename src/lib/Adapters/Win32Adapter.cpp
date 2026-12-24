@@ -101,20 +101,6 @@ namespace autolayout::adapters {
       return out;
     }
 
-    HWND activeFocusWindow() noexcept {
-      HWND fg = GetForegroundWindow();
-      if (fg == nullptr) {
-        return nullptr;
-      }
-      DWORD tid = GetWindowThreadProcessId(fg, nullptr);
-      GUITHREADINFO gti{};
-      gti.cbSize = sizeof(GUITHREADINFO);
-      if (tid != 0 && GetGUIThreadInfo(tid, &gti) != 0 && gti.hwndFocus != nullptr) {
-        return gti.hwndFocus;
-      }
-      return fg;
-    }
-
     HKL activeForegroundHkl() noexcept {
       HWND fg = GetForegroundWindow();
       if (fg == nullptr) {
@@ -334,17 +320,12 @@ namespace autolayout::adapters {
       return false;
     }
 
-    HWND targetHwnd = activeFocusWindow();
+    HWND targetHwnd = GetForegroundWindow();
     if (targetHwnd == nullptr) {
       return false;
     }
 
     const LPARAM lparam = static_cast<LPARAM>(static_cast<std::uintptr_t>(*target));
-    DWORD_PTR result = 0;
-    if (SendMessageTimeoutW(targetHwnd, WM_INPUTLANGCHANGEREQUEST, 0, lparam, SMTO_ABORTIFHUNG, 50,
-                            &result) != 0) {
-      return true;
-    }
     return PostMessageW(targetHwnd, WM_INPUTLANGCHANGEREQUEST, 0, lparam) != 0;
   }
 

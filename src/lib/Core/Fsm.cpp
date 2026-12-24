@@ -157,6 +157,7 @@ namespace autolayout::core {
   FsmStepResult CoreFsm::onCursorMoved() {
     FsmStepResult result;
     buffer_.flush();
+    indicator_.detectedLang = protocol::Language::Unknown;
     if (state_ != FsmState::Bypassed) {
       state_ = FsmState::Idle;
     }
