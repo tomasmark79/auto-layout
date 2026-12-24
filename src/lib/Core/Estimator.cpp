@@ -544,9 +544,10 @@ namespace autolayout::core {
     const bool prevIsEn = (enContextCount > czContextCount);
 
     // 1) Numeric/symbol mismatch typed on Czech layout (e.g. ťěšč -> 1234, č04 -> 404).
-    // Guard against real Czech words made solely of top-row diacritic letters (e.g. "šíří").
-    if (activeLayout == czLayout && containsCzechDiacritic(token) &&
-        !lexicon_.isCzDiacriticWord(lowerRaw)) {
+    // Require >= 2 codepoints so standalone diacritic keystrokes (e.g. "í") are never rewritten
+    // to digits ("9"), and guard against real Czech top-row diacritic words (e.g. "šíří").
+    if (activeLayout == czLayout && countCodepoints(token) >= 2 &&
+        containsCzechDiacritic(token) && !lexicon_.isCzDiacriticWord(lowerRaw)) {
       const std::string mappedUs = layoutMap_.mapLocalToUs(token);
       if (mappedUs != token && isAllDigitsOrAsciiPunct(mappedUs)) {
         res.detectedLang = protocol::Language::Unknown;

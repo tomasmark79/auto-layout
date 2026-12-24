@@ -67,7 +67,7 @@ TEST(GuardAndEgressTest, BlocksTechnicalAndAmbiguousTokens) {
 
   for (const auto *token :
        {"ok", "no", "do", "to", "by", "od", "hi", "cd", "ls", "na", "se", "a", "i", "k", "o", "s",
-        "u", "v", "z"}) {
+        "u", "v", "z", "í", "á", "č", "ř", "š", "ž", "ě", "é", "ý", "ť", "ú", "ů"}) {
     EXPECT_EQ(ContextGuard::evaluateToken(token), GuardVerdict::BlockAmbiguousShort)
         << "Token: " << token;
   }

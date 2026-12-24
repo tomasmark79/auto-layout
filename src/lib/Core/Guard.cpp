@@ -20,6 +20,16 @@ namespace autolayout::core {
       return text.size() >= prefix.size() && text.substr(0, prefix.size()) == prefix;
     }
 
+    std::size_t countUtf8Codepoints(std::string_view input) noexcept {
+      std::size_t count = 0;
+      for (char ch : input) {
+        if ((static_cast<unsigned char>(ch) & 0xC0U) != 0x80U) {
+          ++count;
+        }
+      }
+      return count;
+    }
+
     bool isVersionToken(std::string_view token) noexcept {
       if (token.size() < 4 || (token[0] != 'v' && token[0] != 'V')) {
         return false;
@@ -75,6 +85,9 @@ namespace autolayout::core {
   }
 
   bool ContextGuard::isAmbiguousShortToken(std::string_view token) {
+    if (countUtf8Codepoints(token) == 1) {
+      return true;
+    }
     static const std::unordered_set<std::string> kAmbiguous = {
         "ok", "no", "do", "to", "by", "od", "hi", "cd", "ls", "na", "se",
         "a",  "i",  "k",  "o",  "s",  "u",  "v",  "z",

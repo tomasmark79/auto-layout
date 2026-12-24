@@ -105,6 +105,15 @@ TEST(EstimatorAndShadowTest, CzeNumericMismatchOnCze) {
   EXPECT_EQ(*r2.plannedEdit, "404");
   EXPECT_EQ(r2.targetLayout, "us");
   EXPECT_TRUE(r2.shouldSwitchLayout);
+
+  // Single Czech diacritic letters (e.g. from incomplete typing or buffer split) must never
+  // be rewritten to digits or trigger a cze->us switch.
+  for (const auto *single : {"í", "á", "č", "ř", "š", "ž", "ě", "é", "ý", "ť", "ú", "ů"}) {
+    const auto rSingle = est.evaluate(single, {}, "cze", Language::Cz);
+    EXPECT_FALSE(rSingle.plannedEdit.has_value()) << "Unexpected edit for: " << single;
+    EXPECT_FALSE(rSingle.shouldSwitchLayout) << "Unexpected switch for: " << single;
+    EXPECT_EQ(rSingle.targetLayout, "cze") << "Unexpected target layout for: " << single;
+  }
 }
 
 TEST(EstimatorAndShadowTest, CzechDiacriticsAndCasePreservation) {
