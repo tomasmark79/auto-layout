@@ -1,13 +1,19 @@
 #include "AutoLayoutLib/Adapters/EvdevShadowCapture.hpp"
 
+#include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <chrono>
 #include <filesystem>
+#include <iostream>
 
 #if defined(__linux__)
 #include <fcntl.h>
 #include <linux/input.h>
 #include <poll.h>
+#include <sys/inotify.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -84,6 +90,15 @@ namespace autolayout::adapters {
 
   } // namespace
 
+  bool EvdevShadowCapture::isFatalPollRevents(short revents) noexcept {
+#if defined(__linux__)
+    return (revents & (POLLERR | POLLHUP | POLLNVAL)) != 0;
+#else
+    (void)revents;
+    return false;
+#endif
+  }
+
   EvdevShadowCapture::EvdevShadowCapture(core::LayoutMap layoutMap)
       : layoutMap_(std::move(layoutMap)) {}
 
@@ -98,7 +113,12 @@ namespace autolayout::adapters {
 
   std::vector<std::string> EvdevShadowCapture::openedDevices() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return devicePaths_;
+    std::vector<std::string> paths;
+    paths.reserve(devices_.size());
+    for (const auto &dev : devices_) {
+      paths.push_back(dev.path);
+    }
+    return paths;
   }
 
   std::string EvdevShadowCapture::translateKeyCode(int code, bool shift) const {
@@ -123,6 +143,80 @@ namespace autolayout::adapters {
 #endif
   }
 
+  void EvdevShadowCapture::rescanDevicesLocked(bool logChanges) {
+#if !defined(__linux__)
+    (void)logChanges;
+#else
+    const std::filesystem::path inputDir("/dev/input");
+    std::error_code ec;
+    if (!std::filesystem::is_directory(inputDir, ec)) {
+      return;
+    }
+
+    // Drop any open device whose path was deleted or replaced by a new inode.
+    for (auto it = devices_.begin(); it != devices_.end();) {
+      struct stat pathSt {};
+      const bool exists = (::stat(it->path.c_str(), &pathSt) == 0);
+      const bool sameNode =
+          exists && static_cast<std::uint64_t>(pathSt.st_dev) == it->dev &&
+          static_cast<std::uint64_t>(pathSt.st_ino) == it->ino;
+      if (!sameNode) {
+        if (logChanges) {
+          std::cout << "[capture] detached " << it->path << std::endl;
+        }
+        if (it->fd >= 0) {
+          ::close(it->fd);
+        }
+        it = devices_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+
+    for (const auto &entry : std::filesystem::directory_iterator(inputDir, ec)) {
+      const std::string name = entry.path().filename().string();
+      if (name.rfind("event", 0) != 0) {
+        continue;
+      }
+      const std::string pathStr = entry.path().string();
+
+      struct stat st {};
+      if (::stat(pathStr.c_str(), &st) != 0) {
+        continue;
+      }
+      const auto devId = static_cast<std::uint64_t>(st.st_dev);
+      const auto inoId = static_cast<std::uint64_t>(st.st_ino);
+
+      const bool alreadyOpen = std::any_of(devices_.begin(), devices_.end(), [&](const OpenDevice &d) {
+        return d.dev == devId && d.ino == inoId;
+      });
+      if (alreadyOpen) {
+        continue;
+      }
+
+      const int fd = ::open(pathStr.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+      if (fd < 0) {
+        continue;
+      }
+      struct stat fdSt {};
+      if (::fstat(fd, &fdSt) != 0 || !isKeyboardDevice(fd)) {
+        ::close(fd);
+        continue;
+      }
+
+      devices_.push_back(OpenDevice{
+          fd,
+          pathStr,
+          static_cast<std::uint64_t>(fdSt.st_dev),
+          static_cast<std::uint64_t>(fdSt.st_ino),
+      });
+      if (logChanges) {
+        std::cout << "[capture] attached " << pathStr << std::endl;
+      }
+    }
+#endif
+  }
+
   bool EvdevShadowCapture::start() {
 #if !defined(__linux__)
     return false;
@@ -137,34 +231,13 @@ namespace autolayout::adapters {
       return false;
     }
 
-    std::vector<int> foundFds;
-    std::vector<std::string> foundPaths;
-    for (const auto &entry : std::filesystem::directory_iterator(inputDir)) {
-      const std::string name = entry.path().filename().string();
-      if (name.rfind("event", 0) != 0) {
-        continue;
-      }
-      const int fd = ::open(entry.path().c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-      if (fd < 0) {
-        continue;
-      }
-      if (isKeyboardDevice(fd)) {
-        foundFds.push_back(fd);
-        foundPaths.push_back(entry.path().string());
-      } else {
-        ::close(fd);
-      }
-    }
-
-    if (foundFds.empty()) {
-      running_ = false;
-      return false;
-    }
-
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      fds_ = std::move(foundFds);
-      devicePaths_ = std::move(foundPaths);
+      inotifyFd_ = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+      if (inotifyFd_ >= 0) {
+        (void)::inotify_add_watch(inotifyFd_, "/dev/input", IN_CREATE | IN_ATTRIB | IN_DELETE);
+      }
+      rescanDevicesLocked(false);
     }
 
     thread_ = std::thread(&EvdevShadowCapture::runLoop, this);
@@ -181,27 +254,22 @@ namespace autolayout::adapters {
       thread_.join();
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    for (int fd : fds_) {
-      if (fd >= 0) {
-        ::close(fd);
+    if (inotifyFd_ >= 0) {
+      ::close(inotifyFd_);
+      inotifyFd_ = -1;
+    }
+    for (auto &dev : devices_) {
+      if (dev.fd >= 0) {
+        ::close(dev.fd);
+        dev.fd = -1;
       }
     }
-    fds_.clear();
-    devicePaths_.clear();
+    devices_.clear();
 #endif
   }
 
   void EvdevShadowCapture::runLoop() {
 #if defined(__linux__)
-    std::vector<struct pollfd> pfds;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      pfds.reserve(fds_.size());
-      for (int fd : fds_) {
-        pfds.push_back(pollfd{fd, POLLIN, 0});
-      }
-    }
-
     bool leftShift = false;
     bool rightShift = false;
     bool leftCtrl = false;
@@ -211,104 +279,207 @@ namespace autolayout::adapters {
     bool leftMeta = false;
     bool rightMeta = false;
 
+    auto resetModifiers = [&]() {
+      leftShift = false;
+      rightShift = false;
+      leftCtrl = false;
+      rightCtrl = false;
+      leftAlt = false;
+      rightAlt = false;
+      leftMeta = false;
+      rightMeta = false;
+    };
+
+    auto lastRescan = std::chrono::steady_clock::now();
+
     while (running_.load()) {
-      const int rc = ::poll(pfds.data(), pfds.size(), 100);
-      if (rc <= 0) {
+      std::vector<pollfd> pfds;
+      std::vector<int> deviceFds;
+      int watchFd = -1;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        watchFd = inotifyFd_;
+        if (watchFd >= 0) {
+          pfds.push_back(pollfd{watchFd, POLLIN, 0});
+        }
+        deviceFds.reserve(devices_.size());
+        for (const auto &dev : devices_) {
+          pfds.push_back(pollfd{dev.fd, POLLIN, 0});
+          deviceFds.push_back(dev.fd);
+        }
+      }
+
+      if (pfds.empty()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        std::lock_guard<std::mutex> lock(mutex_);
+        rescanDevicesLocked(true);
+        lastRescan = std::chrono::steady_clock::now();
         continue;
       }
 
-      for (const auto &pfd : pfds) {
-        if ((pfd.revents & POLLIN) == 0) {
-          continue;
+      const int rc = ::poll(pfds.data(), pfds.size(), 250);
+      bool needsRescan = false;
+      std::vector<int> deadFds;
+
+      if (rc > 0) {
+        std::size_t idx = 0;
+        if (watchFd >= 0) {
+          const auto &wpfd = pfds[idx++];
+          if (isFatalPollRevents(wpfd.revents)) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (inotifyFd_ >= 0) {
+              ::close(inotifyFd_);
+              inotifyFd_ = -1;
+            }
+          } else if ((wpfd.revents & POLLIN) != 0) {
+            char inotifyBuf[4096];
+            while (::read(watchFd, inotifyBuf, sizeof(inotifyBuf)) > 0) {
+            }
+            needsRescan = true;
+          }
         }
-        struct input_event ev {};
-        while (::read(pfd.fd, &ev, sizeof(ev)) == static_cast<ssize_t>(sizeof(ev))) {
-          if (ev.type != EV_KEY) {
+
+        for (std::size_t i = 0; i < deviceFds.size(); ++i, ++idx) {
+          const auto &pfd = pfds[idx];
+          const int devFd = deviceFds[i];
+
+          if (isFatalPollRevents(pfd.revents)) {
+            deadFds.push_back(devFd);
+            needsRescan = true;
+            resetModifiers();
+            continue;
+          }
+          if ((pfd.revents & POLLIN) == 0) {
             continue;
           }
 
-          const bool down = (ev.value == 1);
-          const bool repeat = (ev.value == 2);
-          const bool up = (ev.value == 0);
+          struct input_event ev {};
+          while (true) {
+            const ssize_t n = ::read(devFd, &ev, sizeof(ev));
+            if (n < 0) {
+              if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                break;
+              }
+              if (errno == ENODEV || errno == EIO || errno == EBADF) {
+                deadFds.push_back(devFd);
+                needsRescan = true;
+                resetModifiers();
+              }
+              break;
+            }
+            if (n != static_cast<ssize_t>(sizeof(ev))) {
+              break;
+            }
+            if (ev.type != EV_KEY) {
+              continue;
+            }
 
-          if (ev.code == KEY_LEFTSHIFT) {
-            leftShift = !up;
-            continue;
-          }
-          if (ev.code == KEY_RIGHTSHIFT) {
-            rightShift = !up;
-            continue;
-          }
-          if (ev.code == KEY_LEFTCTRL) {
-            leftCtrl = !up;
-            continue;
-          }
-          if (ev.code == KEY_RIGHTCTRL) {
-            rightCtrl = !up;
-            continue;
-          }
-          if (ev.code == KEY_LEFTALT) {
-            leftAlt = !up;
-            continue;
-          }
-          if (ev.code == KEY_RIGHTALT) {
-            rightAlt = !up;
-            continue;
-          }
-          if (ev.code == KEY_LEFTMETA) {
-            leftMeta = !up;
-            continue;
-          }
-          if (ev.code == KEY_RIGHTMETA) {
-            rightMeta = !up;
-            continue;
-          }
+            const bool down = (ev.value == 1);
+            const bool repeat = (ev.value == 2);
+            const bool up = (ev.value == 0);
 
-          if (!down && !(repeat && ev.code == KEY_BACKSPACE)) {
-            continue;
-          }
+            if (ev.code == KEY_LEFTSHIFT) {
+              leftShift = !up;
+              continue;
+            }
+            if (ev.code == KEY_RIGHTSHIFT) {
+              rightShift = !up;
+              continue;
+            }
+            if (ev.code == KEY_LEFTCTRL) {
+              leftCtrl = !up;
+              continue;
+            }
+            if (ev.code == KEY_RIGHTCTRL) {
+              rightCtrl = !up;
+              continue;
+            }
+            if (ev.code == KEY_LEFTALT) {
+              leftAlt = !up;
+              continue;
+            }
+            if (ev.code == KEY_RIGHTALT) {
+              rightAlt = !up;
+              continue;
+            }
+            if (ev.code == KEY_LEFTMETA) {
+              leftMeta = !up;
+              continue;
+            }
+            if (ev.code == KEY_RIGHTMETA) {
+              rightMeta = !up;
+              continue;
+            }
 
-          if (ev.code == KEY_LEFT || ev.code == KEY_RIGHT || ev.code == KEY_UP ||
-              ev.code == KEY_DOWN || ev.code == KEY_HOME || ev.code == KEY_END) {
-            CursorCallback cb;
+            if (!down && !(repeat && ev.code == KEY_BACKSPACE)) {
+              continue;
+            }
+
+            if (ev.code == KEY_LEFT || ev.code == KEY_RIGHT || ev.code == KEY_UP ||
+                ev.code == KEY_DOWN || ev.code == KEY_HOME || ev.code == KEY_END) {
+              CursorCallback cb;
+              {
+                std::lock_guard<std::mutex> lock(mutex_);
+                cb = cursorCallback_;
+              }
+              if (cb) {
+                cb();
+              }
+              continue;
+            }
+
+            protocol::KeyStrokeEvent ks;
+            ks.scancode = static_cast<std::uint32_t>(ev.code);
+            ks.ctrl = leftCtrl || rightCtrl;
+            ks.alt = leftAlt || rightAlt;
+            ks.super = leftMeta || rightMeta;
+            ks.shift = leftShift || rightShift;
+
+            if (ev.code == KEY_BACKSPACE) {
+              ks.keysym = 0xff08U;
+            } else if (ev.code == KEY_ENTER || ev.code == KEY_KPENTER) {
+              ks.keysym = 0xff0dU;
+            } else if (ev.code == KEY_SPACE) {
+              ks.utf8 = " ";
+            } else if (ev.code == KEY_TAB) {
+              ks.utf8 = "\t";
+            } else {
+              ks.utf8 = translateKeyCode(ev.code, ks.shift);
+            }
+
+            KeyCallback cb;
             {
               std::lock_guard<std::mutex> lock(mutex_);
-              cb = cursorCallback_;
+              cb = keyCallback_;
             }
             if (cb) {
-              cb();
+              cb(ks);
             }
-            continue;
-          }
-
-          protocol::KeyStrokeEvent ks;
-          ks.scancode = static_cast<std::uint32_t>(ev.code);
-          ks.ctrl = leftCtrl || rightCtrl;
-          ks.alt = leftAlt || rightAlt;
-          ks.super = leftMeta || rightMeta;
-          ks.shift = leftShift || rightShift;
-
-          if (ev.code == KEY_BACKSPACE) {
-            ks.keysym = 0xff08U;
-          } else if (ev.code == KEY_ENTER || ev.code == KEY_KPENTER) {
-            ks.keysym = 0xff0dU;
-          } else if (ev.code == KEY_SPACE) {
-            ks.utf8 = " ";
-          } else if (ev.code == KEY_TAB) {
-            ks.utf8 = "\t";
-          } else {
-            ks.utf8 = translateKeyCode(ev.code, ks.shift);
-          }
-
-          KeyCallback cb;
-          {
-            std::lock_guard<std::mutex> lock(mutex_);
-            cb = keyCallback_;
-          }
-          if (cb) {
-            cb(ks);
           }
         }
+      }
+
+      const auto now = std::chrono::steady_clock::now();
+      const bool periodicDue =
+          std::chrono::duration_cast<std::chrono::seconds>(now - lastRescan).count() >= 2;
+
+      if (!deadFds.empty() || needsRescan || periodicDue) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!deadFds.empty()) {
+          for (auto it = devices_.begin(); it != devices_.end();) {
+            if (std::find(deadFds.begin(), deadFds.end(), it->fd) != deadFds.end()) {
+              std::cout << "[capture] detached " << it->path << std::endl;
+              if (it->fd >= 0) {
+                ::close(it->fd);
+              }
+              it = devices_.erase(it);
+            } else {
+              ++it;
+            }
+          }
+        }
+        rescanDevicesLocked(true);
+        lastRescan = now;
       }
     }
 #endif

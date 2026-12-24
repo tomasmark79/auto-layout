@@ -1,3 +1,4 @@
+#include <AutoLayoutLib/Adapters/EvdevShadowCapture.hpp>
 #include <AutoLayoutLib/Adapters/ILayoutBackend.hpp>
 #include <AutoLayoutLib/Adapters/ITextInjector.hpp>
 #include <AutoLayoutLib/Adapters/UmbrielAdapter.hpp>
@@ -7,6 +8,9 @@
 #include <gtest/gtest.h>
 #include <string>
 #include <vector>
+#if defined(__linux__)
+#include <poll.h>
+#endif
 
 using namespace autolayout::core;
 using namespace autolayout::protocol;
@@ -202,4 +206,18 @@ TEST(CorrectorTest, WtypeArgvBuilder) {
   EXPECT_EQ(argv[6], "BackSpace");
   EXPECT_EQ(argv[7], "--");
   EXPECT_EQ(argv[8], "prosím ");
+}
+
+TEST(CorrectorTest, EvdevFatalReventsDetection) {
+#if defined(__linux__)
+  EXPECT_FALSE(EvdevShadowCapture::isFatalPollRevents(0));
+  EXPECT_FALSE(EvdevShadowCapture::isFatalPollRevents(POLLIN));
+  EXPECT_TRUE(EvdevShadowCapture::isFatalPollRevents(POLLHUP));
+  EXPECT_TRUE(EvdevShadowCapture::isFatalPollRevents(POLLERR));
+  EXPECT_TRUE(EvdevShadowCapture::isFatalPollRevents(POLLNVAL));
+  EXPECT_TRUE(EvdevShadowCapture::isFatalPollRevents(POLLIN | POLLHUP));
+  EXPECT_TRUE(EvdevShadowCapture::isFatalPollRevents(POLLIN | POLLERR));
+#else
+  GTEST_SKIP() << "Linux-only poll revents test";
+#endif
 }

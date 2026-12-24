@@ -4,6 +4,7 @@
 #include "AutoLayoutLib/Core/LayoutMap.hpp"
 
 #include <atomic>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -12,8 +13,9 @@
 
 namespace autolayout::adapters {
 
-  /// Strictly read-only Linux evdev keyboard listener for Shadow Mode.
+  /// Strictly read-only Linux evdev keyboard listener for Shadow / Auto Mode.
   /// Never grabs devices (no EVIOCGRAB) and never writes/injects events.
+  /// Handles disconnects (POLLERR/POLLHUP/POLLNVAL/ENODEV) and hotplug rescans.
   class EvdevShadowCapture final : public IInputCapture {
   public:
     explicit EvdevShadowCapture(core::LayoutMap layoutMap);
@@ -21,6 +23,8 @@ namespace autolayout::adapters {
 
     EvdevShadowCapture(const EvdevShadowCapture &) = delete;
     EvdevShadowCapture &operator=(const EvdevShadowCapture &) = delete;
+
+    [[nodiscard]] static bool isFatalPollRevents(short revents) noexcept;
 
     void setActiveLayout(std::string_view xkbLayout);
     [[nodiscard]] std::vector<std::string> openedDevices() const;
@@ -32,7 +36,15 @@ namespace autolayout::adapters {
     void onExternalPaste(PasteCallback callback) override;
 
   private:
+    struct OpenDevice {
+      int fd{-1};
+      std::string path;
+      std::uint64_t dev{0};
+      std::uint64_t ino{0};
+    };
+
     void runLoop();
+    void rescanDevicesLocked(bool logChanges);
     [[nodiscard]] std::string translateKeyCode(int code, bool shift) const;
 
     core::LayoutMap layoutMap_;
@@ -43,8 +55,8 @@ namespace autolayout::adapters {
     PasteCallback pasteCallback_;
 
     std::atomic<bool> running_{false};
-    std::vector<int> fds_;
-    std::vector<std::string> devicePaths_;
+    int inotifyFd_{-1};
+    std::vector<OpenDevice> devices_;
     std::thread thread_;
   };
 
