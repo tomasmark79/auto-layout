@@ -342,6 +342,14 @@ namespace autolayout::core {
       return false;
     }
 
+    bool isEnShortContextWord(std::string_view lowerAscii) {
+      static const std::unordered_set<std::string> kEnShort = {
+          "is", "it", "in", "on", "of", "at", "am", "we", "he",
+          "be", "or", "an", "as", "if", "my", "so", "up", "me",
+      };
+      return kEnShort.contains(std::string(lowerAscii));
+    }
+
   } // namespace
 
   LexiconData LexiconData::fromJson(const nlohmann::json &json) {
@@ -489,26 +497,18 @@ namespace autolayout::core {
   double LanguageLayoutEstimator::scoreSingleWord(std::string_view word, bool *outIsCzLexicon,
                                                   bool *outIsEnLexicon) const {
     const std::string lower = toLowerUtf8Czech(word);
-    if (containsCzechDiacritic(lower)) {
-      if (outIsCzLexicon != nullptr) {
-        *outIsCzLexicon = true;
-      }
-      return 1.0;
+    const bool isCz = containsCzechDiacritic(lower) ||
+                      lexicon_.findCzDiacritic(lower).has_value() || lexicon_.isCzPlain(lower) ||
+                      lexicon_.isCzAmbiguousAscii(lower);
+    const bool isEn = lexicon_.isEnWord(lower) || isEnShortContextWord(lower);
+
+    if (outIsCzLexicon != nullptr) {
+      *outIsCzLexicon = isCz && !isEn;
     }
-    if (lexicon_.findCzDiacritic(lower).has_value() || lexicon_.isCzPlain(lower) ||
-        lexicon_.isCzAmbiguousAscii(lower)) {
-      if (outIsCzLexicon != nullptr) {
-        *outIsCzLexicon = true;
-      }
-      return 1.0;
+    if (outIsEnLexicon != nullptr) {
+      *outIsEnLexicon = isEn && !isCz;
     }
-    if (lexicon_.isEnWord(lower)) {
-      if (outIsEnLexicon != nullptr) {
-        *outIsEnLexicon = true;
-      }
-      return 1.0;
-    }
-    return 0.0;
+    return (isCz || isEn) ? 1.0 : 0.0;
   }
 
   EstimationResult LanguageLayoutEstimator::evaluate(std::string_view token,
@@ -525,12 +525,23 @@ namespace autolayout::core {
     const std::string &czLayout = layoutMap_.profile().xkbLayout;
     const std::string lowerRaw = toLowerUtf8Czech(token);
 
-    // Determine whether the immediately preceding word leaned CZ or EN.
-    bool prevIsCz = false;
-    bool prevIsEn = false;
-    if (!recentWords.empty()) {
-      (void)scoreSingleWord(recentWords.back(), &prevIsCz, &prevIsEn);
+    // Inspect up to the last 3 words so short EN words (is/it/in/am) do not break EN context.
+    int czContextCount = 0;
+    int enContextCount = 0;
+    const std::size_t window = std::min<std::size_t>(recentWords.size(), 3);
+    for (std::size_t i = 0; i < window; ++i) {
+      bool wCz = false;
+      bool wEn = false;
+      (void)scoreSingleWord(recentWords[recentWords.size() - 1 - i], &wCz, &wEn);
+      if (wCz) {
+        ++czContextCount;
+      }
+      if (wEn) {
+        ++enContextCount;
+      }
     }
+    const bool prevIsCz = (czContextCount > enContextCount);
+    const bool prevIsEn = (enContextCount > czContextCount);
 
     // 1) Numeric/symbol mismatch typed on Czech layout (e.g. ťěšč -> 1234, č04 -> 404).
     if (activeLayout == czLayout && containsCzechDiacritic(token)) {
@@ -619,6 +630,10 @@ namespace autolayout::core {
       res.enScore += 1.0;
       matchedLexicon = true;
       res.reasonFeatures.emplace_back("en_lexicon");
+    } else if (!matchedLexicon && isEnShortContextWord(lowerRaw)) {
+      res.enScore += 0.70;
+      matchedLexicon = true;
+      res.reasonFeatures.emplace_back("en_short_context");
     }
 
     // 5) Suffix and bigram fallback when lexicon did not match.
@@ -674,7 +689,8 @@ namespace autolayout::core {
       }
     } else if (activeLayout == czLayout && res.detectedLang == protocol::Language::En &&
                res.confidence >= 0.85) {
-      if (prevIsEn || sessionLang != protocol::Language::Cz) {
+      if (prevIsEn ||
+          (recentWords.empty() && sessionLang != protocol::Language::Cz && res.czScore == 0.0)) {
         res.targetLayout = enLayout_;
         res.shouldSwitchLayout = true;
       }

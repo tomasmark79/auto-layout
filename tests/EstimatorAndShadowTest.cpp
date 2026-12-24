@@ -314,3 +314,70 @@ TEST(EstimatorAndShadowTest, FullHunspellDictionaryCoverage) {
     EXPECT_FALSE(d.plannedEdit.has_value()) << "False edit on word: " << d.token;
   }
 }
+
+TEST(EstimatorAndShadowTest, CzechToEnglishLayoutSwitching) {
+  auto est = loadAssetEstimator();
+  const char *dictDir = std::getenv("AUTO_LAYOUT_DICT_DIR");
+  if (dictDir != nullptr && dictDir[0] != '\0') {
+    const std::string layoutPath =
+        std::string(AUTO_LAYOUT_SOURCE_DIR) + "/assets/layouts/czenglish.json";
+    const std::string lexPath =
+        std::string(AUTO_LAYOUT_SOURCE_DIR) + "/assets/lang/cz_en_lexicon.json";
+    std::ifstream layoutFile(layoutPath);
+    nlohmann::json layoutJson;
+    layoutFile >> layoutJson;
+    std::ifstream lexFile(lexPath);
+    nlohmann::json lexJson;
+    lexFile >> lexJson;
+    auto lexicon = LexiconData::fromJson(lexJson);
+    lexicon.mergeDictDirectory(dictDir);
+    est = LanguageLayoutEstimator(LayoutMap::fromJson(layoutJson), "us", std::move(lexicon));
+  }
+
+  // 1) New line after Enter on cze: single clear EN word switches cze -> us.
+  {
+    DaemonConfig cfg;
+    cfg.mode = OperationMode::Shadow;
+    CoreFsm fsm(cfg, est);
+    fsm.onFocusChanged({"notes", "Notes", ContentPurpose::Normal});
+    fsm.onLayoutChanged("cze");
+    (void)feedWords(fsm, {"Používám"});
+
+    KeyStrokeEvent enter;
+    enter.keysym = 0xff0dU;
+    fsm.onKeyStroke(enter);
+
+    const auto afterEnter = feedWords(fsm, {"Hello"});
+    ASSERT_EQ(afterEnter.size(), 1U);
+    EXPECT_EQ(afterEnter[0].detectedLang, Language::En);
+    EXPECT_EQ(afterEnter[0].targetLayout, "us");
+  }
+
+  // 2) EN sentence with short words ("this is working") after CZ switches cze -> us.
+  {
+    DaemonConfig cfg;
+    cfg.mode = OperationMode::Shadow;
+    CoreFsm fsm(cfg, est);
+    fsm.onFocusChanged({"notes", "Notes", ContentPurpose::Normal});
+    fsm.onLayoutChanged("cze");
+
+    const auto d = feedWords(fsm, {"Ahoj,", "this", "is", "working"});
+    ASSERT_EQ(d.size(), 4U);
+    EXPECT_EQ(d[1].targetLayout, "cze"); // First foreign word does not switch immediately.
+    EXPECT_EQ(d[3].detectedLang, Language::En);
+    EXPECT_EQ(d[3].targetLayout, "us");
+  }
+
+  // 3) Single EN word inside a CZ sentence must stay on cze.
+  {
+    DaemonConfig cfg;
+    cfg.mode = OperationMode::Shadow;
+    CoreFsm fsm(cfg, est);
+    fsm.onFocusChanged({"notes", "Notes", ContentPurpose::Normal});
+    fsm.onLayoutChanged("cze");
+
+    const auto d = feedWords(fsm, {"Používám", "Wayland"});
+    ASSERT_EQ(d.size(), 2U);
+    EXPECT_EQ(d[1].targetLayout, "cze");
+  }
+}

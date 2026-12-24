@@ -102,6 +102,7 @@ namespace autolayout::core {
     FsmStepResult result;
     focus_ = focus;
     buffer_.flush();
+    indicator_.detectedLang = protocol::Language::Unknown;
 
     const auto verdict =
         ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_, persistentBlockedApps_);
@@ -167,9 +168,10 @@ namespace autolayout::core {
       return result;
     }
 
-    // Enter key flushes line buffer and invalidates UndoWindow.
+    // Enter key flushes line buffer, resets sentence language, and invalidates UndoWindow.
     if (ev.keysym == 0xff0dU || ev.utf8 == "\n" || ev.utf8 == "\r") {
       buffer_.flush();
+      indicator_.detectedLang = protocol::Language::Unknown;
       state_ = FsmState::Idle;
       return result;
     }
