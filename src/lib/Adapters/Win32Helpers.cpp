@@ -56,9 +56,29 @@ namespace autolayout::adapters {
 
   protocol::ContentPurpose classifyWindowsProcess(std::string_view exeName) {
     static const std::unordered_set<std::string> kTerminals = {
-        "windowsterminal.exe", "wt.exe",     "cmd.exe",       "powershell.exe",  "pwsh.exe",
-        "conhost.exe",         "mintty.exe", "alacritty.exe", "wezterm-gui.exe", "kitty.exe",
-        "hyper.exe",           "putty.exe",  "git-bash.exe",  "wsl.exe",
+        "windowsterminal.exe",
+        "wt.exe",
+        "cmd.exe",
+        "powershell.exe",
+        "pwsh.exe",
+        "conhost.exe",
+        "mintty.exe",
+        "alacritty.exe",
+        "wezterm-gui.exe",
+        "kitty.exe",
+        "hyper.exe",
+        "putty.exe",
+        "git-bash.exe",
+        "wsl.exe",
+        // VM viewers and remote-desktop clients forward raw scancodes to the guest OS.
+        "mstsc.exe",
+        "rustdesk.exe",
+        "anydesk.exe",
+        "remote-viewer.exe",
+        "virt-viewer.exe",
+        "vmware.exe",
+        "virtualboxvm.exe",
+        "vncviewer.exe",
     };
 
     static const std::unordered_set<std::string> kPasswordManagers = {

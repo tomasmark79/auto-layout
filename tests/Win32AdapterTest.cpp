@@ -49,6 +49,8 @@ TEST(Win32AdapterTest, ClassifiesWindowsProcesses) {
   EXPECT_EQ(classifyWindowsProcess("WindowsTerminal.exe"), ContentPurpose::Terminal);
   EXPECT_EQ(classifyWindowsProcess("C:\\Windows\\System32\\cmd.exe"), ContentPurpose::Terminal);
   EXPECT_EQ(classifyWindowsProcess("pwsh.exe"), ContentPurpose::Terminal);
+  EXPECT_EQ(classifyWindowsProcess("mstsc.exe"), ContentPurpose::Terminal);
+  EXPECT_EQ(classifyWindowsProcess("rustdesk.exe"), ContentPurpose::Terminal);
   EXPECT_EQ(classifyWindowsProcess("KeePassXC.exe"), ContentPurpose::Password);
   EXPECT_EQ(classifyWindowsProcess("C:\\Program Files\\Bitwarden\\Bitwarden.exe"),
             ContentPurpose::Password);

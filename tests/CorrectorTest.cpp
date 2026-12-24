@@ -187,6 +187,10 @@ TEST(CorrectorTest, UmbrielEventParser) {
   EXPECT_EQ(winEvent.focus->purpose, ContentPurpose::Normal);
 
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("kitty"), ContentPurpose::Terminal);
+  EXPECT_EQ(UmbrielAdapter::classifyPurpose(".virt-manager-wrapped"), ContentPurpose::Terminal);
+  EXPECT_EQ(UmbrielAdapter::classifyPurpose("virt-viewer"), ContentPurpose::Terminal);
+  EXPECT_EQ(UmbrielAdapter::classifyPurpose("org.remmina.Remmina"), ContentPurpose::Terminal);
+  EXPECT_EQ(UmbrielAdapter::classifyPurpose("rustdesk"), ContentPurpose::Terminal);
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("org.keepassxc.KeePassXC"), ContentPurpose::Password);
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("google-chrome"), ContentPurpose::Normal);
 }

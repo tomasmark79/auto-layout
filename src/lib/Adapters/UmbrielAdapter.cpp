@@ -47,6 +47,21 @@ namespace autolayout::adapters {
         lower == "org.gnome.terminal" || lower == "com.mitchellh.ghostty") {
       return protocol::ContentPurpose::Terminal;
     }
+    // VM viewers and remote-desktop clients forward raw scancodes to the guest OS;
+    // running host-side wtype injection against them causes garbled digits/double-edits.
+    if (lower.find("virt-manager") != std::string::npos ||
+        lower.find("virt-viewer") != std::string::npos ||
+        lower.find("remote-viewer") != std::string::npos ||
+        lower.find("qemu") != std::string::npos ||
+        lower.find("looking-glass") != std::string::npos ||
+        lower.find("remmina") != std::string::npos || lower.find("freerdp") != std::string::npos ||
+        lower.find("rustdesk") != std::string::npos || lower.find("anydesk") != std::string::npos ||
+        lower.find("vncviewer") != std::string::npos ||
+        lower.find("moonlight") != std::string::npos ||
+        lower.find("virtualbox") != std::string::npos ||
+        lower.find("vmware") != std::string::npos) {
+      return protocol::ContentPurpose::Terminal;
+    }
     if (lower == "org.keepassxc.keepassxc" || lower == "bitwarden" || lower == "1password") {
       return protocol::ContentPurpose::Password;
     }
