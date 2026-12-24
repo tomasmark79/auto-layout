@@ -907,6 +907,11 @@ int main(int argc, char **argv) {
   using namespace autolayout::logging;
   using namespace autolayout::utils;
 
+#if defined(_WIN32)
+  SetConsoleOutputCP(CP_UTF8);
+  SetConsoleCP(CP_UTF8);
+#endif
+
   try {
     // ---
     cxxopts::Options options(appName, "AutoLayout C++ Application");

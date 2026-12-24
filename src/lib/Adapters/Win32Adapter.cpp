@@ -18,6 +18,8 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <deque>
+#include <mutex>
 #include <vector>
 
 namespace autolayout::adapters {
@@ -25,12 +27,14 @@ namespace autolayout::adapters {
   namespace {
 
     constexpr UINT kWmTrayIcon = WM_APP + 1;
+    constexpr UINT kWmDeferredInput = WM_APP + 2;
     constexpr UINT_PTR kTimerPollId = 1;
     constexpr UINT kIdmPauseResume = 1001;
     constexpr UINT kIdmQuit = 1002;
     constexpr UINT kTrayIconId = 1;
 
     Win32InputCapture *gActiveCapture = nullptr;
+    std::atomic<HWND> gMessageHwnd{nullptr};
 
     struct CaptureCallbacks {
       IInputCapture::KeyCallback keyCb;
@@ -41,6 +45,32 @@ namespace autolayout::adapters {
     };
 
     CaptureCallbacks gCallbacks;
+
+    enum class DeferredKind : std::uint8_t {
+      KeyStroke,
+      CursorMoved,
+      ExternalPaste,
+      Undo,
+      KillSwitch,
+    };
+
+    struct DeferredEvent {
+      DeferredKind kind{DeferredKind::KeyStroke};
+      protocol::KeyStrokeEvent key{};
+    };
+
+    std::mutex gQueueMutex;
+    std::deque<DeferredEvent> gEventQueue;
+
+    void enqueueDeferredEvent(DeferredEvent ev) {
+      {
+        std::lock_guard<std::mutex> lock(gQueueMutex);
+        gEventQueue.push_back(std::move(ev));
+      }
+      if (HWND hwnd = gMessageHwnd.load(); hwnd != nullptr) {
+        PostMessageW(hwnd, kWmDeferredInput, 0, 0);
+      }
+    }
 
     std::string wideToUtf8(std::wstring_view wide) {
       if (wide.empty()) {
@@ -164,6 +194,50 @@ namespace autolayout::adapters {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(ctx));
         return 0;
       }
+      case kWmDeferredInput:
+        if (ctx != nullptr) {
+          std::deque<DeferredEvent> batch;
+          {
+            std::lock_guard<std::mutex> lock(gQueueMutex);
+            batch.swap(gEventQueue);
+          }
+          if (!batch.empty()) {
+            if (ctx->onTick) {
+              ctx->onTick();
+            }
+            for (const auto &ev : batch) {
+              switch (ev.kind) {
+              case DeferredKind::KeyStroke:
+                if (gCallbacks.keyCb) {
+                  gCallbacks.keyCb(ev.key);
+                }
+                break;
+              case DeferredKind::CursorMoved:
+                if (gCallbacks.cursorCb) {
+                  gCallbacks.cursorCb();
+                }
+                break;
+              case DeferredKind::ExternalPaste:
+                if (gCallbacks.pasteCb) {
+                  gCallbacks.pasteCb();
+                }
+                break;
+              case DeferredKind::Undo:
+                if (gCallbacks.undoCb) {
+                  gCallbacks.undoCb();
+                }
+                break;
+              case DeferredKind::KillSwitch:
+                if (gCallbacks.killSwitchCb) {
+                  gCallbacks.killSwitchCb();
+                }
+                break;
+              }
+            }
+            updateTrayTooltip(hwnd, ctx);
+          }
+        }
+        return 0;
       case WM_TIMER:
         if (ctx != nullptr) {
           if (ctx->stopFlag != nullptr && ctx->stopFlag->load()) {
@@ -266,6 +340,11 @@ namespace autolayout::adapters {
     }
 
     const LPARAM lparam = static_cast<LPARAM>(static_cast<std::uintptr_t>(*target));
+    DWORD_PTR result = 0;
+    if (SendMessageTimeoutW(targetHwnd, WM_INPUTLANGCHANGEREQUEST, 0, lparam, SMTO_ABORTIFHUNG, 50,
+                            &result) != 0) {
+      return true;
+    }
     return PostMessageW(targetHwnd, WM_INPUTLANGCHANGEREQUEST, 0, lparam) != 0;
   }
 
@@ -393,6 +472,10 @@ namespace autolayout::adapters {
       hookHandle_ = nullptr;
     }
     running_.store(false);
+    {
+      std::lock_guard<std::mutex> lock(gQueueMutex);
+      gEventQueue.clear();
+    }
     if (gActiveCapture == this) {
       gActiveCapture = nullptr;
       gCallbacks = {};
@@ -461,6 +544,7 @@ namespace autolayout::adapters {
     }
 
     SetTimer(hwnd, kTimerPollId, 200, nullptr);
+    gMessageHwnd.store(hwnd);
 
     MSG msg{};
     while (!stopFlag.load() && GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -468,6 +552,7 @@ namespace autolayout::adapters {
       DispatchMessageW(&msg);
     }
 
+    gMessageHwnd.store(nullptr);
     KillTimer(hwnd, kTimerPollId);
     if (enableTray) {
       Shell_NotifyIconW(NIM_DELETE, &ctx.nid);
@@ -489,55 +574,39 @@ namespace autolayout::adapters {
         const bool win = isModifierDown(VK_LWIN) || isModifierDown(VK_RWIN);
 
         if (ctrl && alt && !win && kbd->vkCode == 'P') {
-          if (gCallbacks.killSwitchCb) {
-            gCallbacks.killSwitchCb();
-          }
+          enqueueDeferredEvent({DeferredKind::KillSwitch, {}});
         } else if (alt && !ctrl && !win && kbd->vkCode == VK_BACK) {
-          if (gCallbacks.undoCb) {
-            gCallbacks.undoCb();
-          }
+          enqueueDeferredEvent({DeferredKind::Undo, {}});
         } else if ((ctrl && !alt && !win && kbd->vkCode == 'V') ||
                    (shift && !ctrl && !alt && !win && kbd->vkCode == VK_INSERT)) {
-          if (gCallbacks.pasteCb) {
-            gCallbacks.pasteCb();
-          }
+          enqueueDeferredEvent({DeferredKind::ExternalPaste, {}});
         } else if (kbd->vkCode == VK_LEFT || kbd->vkCode == VK_RIGHT || kbd->vkCode == VK_UP ||
                    kbd->vkCode == VK_DOWN || kbd->vkCode == VK_HOME || kbd->vkCode == VK_END ||
                    kbd->vkCode == VK_PRIOR || kbd->vkCode == VK_NEXT || kbd->vkCode == VK_DELETE ||
                    kbd->vkCode == VK_ESCAPE) {
-          if (gCallbacks.cursorCb) {
-            gCallbacks.cursorCb();
-          }
+          enqueueDeferredEvent({DeferredKind::CursorMoved, {}});
         } else if (kbd->vkCode == VK_BACK && !ctrl && !alt && !win) {
-          if (gCallbacks.keyCb) {
-            protocol::KeyStrokeEvent ev;
-            ev.keysym = 0xff08U;
-            ev.shift = shift;
-            ev.scancode = kbd->scanCode;
-            gCallbacks.keyCb(ev);
-          }
+          protocol::KeyStrokeEvent ev;
+          ev.keysym = 0xff08U;
+          ev.shift = shift;
+          ev.scancode = kbd->scanCode;
+          enqueueDeferredEvent({DeferredKind::KeyStroke, std::move(ev)});
         } else if (kbd->vkCode == VK_RETURN && !ctrl && !alt && !win) {
-          if (gCallbacks.keyCb) {
-            protocol::KeyStrokeEvent ev;
-            ev.keysym = 0xff0dU;
-            ev.scancode = kbd->scanCode;
-            gCallbacks.keyCb(ev);
-          }
+          protocol::KeyStrokeEvent ev;
+          ev.keysym = 0xff0dU;
+          ev.scancode = kbd->scanCode;
+          enqueueDeferredEvent({DeferredKind::KeyStroke, std::move(ev)});
         } else if (kbd->vkCode == VK_TAB && !ctrl && !alt && !win) {
-          if (gCallbacks.keyCb) {
-            protocol::KeyStrokeEvent ev;
-            ev.keysym = 0xff09U;
-            ev.shift = shift;
-            ev.scancode = kbd->scanCode;
-            gCallbacks.keyCb(ev);
-          }
+          protocol::KeyStrokeEvent ev;
+          ev.keysym = 0xff09U;
+          ev.shift = shift;
+          ev.scancode = kbd->scanCode;
+          enqueueDeferredEvent({DeferredKind::KeyStroke, std::move(ev)});
         } else if (kbd->vkCode == VK_SPACE && !ctrl && !alt && !win) {
-          if (gCallbacks.keyCb) {
-            protocol::KeyStrokeEvent ev;
-            ev.utf8 = " ";
-            ev.shift = shift;
-            gCallbacks.keyCb(ev);
-          }
+          protocol::KeyStrokeEvent ev;
+          ev.utf8 = " ";
+          ev.shift = shift;
+          enqueueDeferredEvent({DeferredKind::KeyStroke, std::move(ev)});
         } else if (!ctrl && !alt && !win) {
           std::array<BYTE, 256> state{};
           GetKeyboardState(state.data());
@@ -556,14 +625,14 @@ namespace autolayout::adapters {
           // Flag 0x4 (Windows 10 1607+) avoids mutating kernel dead-key state.
           const int written = ToUnicodeEx(kbd->vkCode, kbd->scanCode, state.data(), wbuf.data(),
                                           static_cast<int>(wbuf.size()), 0x4U, hkl);
-          if (written > 0 && gCallbacks.keyCb) {
+          if (written > 0) {
             std::string utf8 = wideToUtf8(std::wstring_view(wbuf.data(), written));
             if (!utf8.empty()) {
               protocol::KeyStrokeEvent ev;
               ev.utf8 = std::move(utf8);
               ev.shift = shift;
               ev.scancode = kbd->scanCode;
-              gCallbacks.keyCb(ev);
+              enqueueDeferredEvent({DeferredKind::KeyStroke, std::move(ev)});
             }
           }
         }
