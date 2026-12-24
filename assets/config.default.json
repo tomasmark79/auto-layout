@@ -1,0 +1,15 @@
+{
+  "mode": "shadow",
+  "offline_only": true,
+  "en_layout": "us",
+  "cz_layout_profile": "czenglish",
+  "pause_default_minutes": 10,
+  "kill_switch_shortcut": "",
+  "external_provider_enabled": false,
+  "max_egress_context_words": 6,
+  "persistent_blocked_apps": [
+    "org.keepassxc.KeePassXC",
+    "bitwarden",
+    "1password"
+  ]
+}

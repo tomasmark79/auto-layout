@@ -1,0 +1,350 @@
+#include "AutoLayoutLib/Core/Fsm.hpp"
+#include "AutoLayoutLib/Core/Guard.hpp"
+
+namespace autolayout::core {
+
+  namespace {
+
+    bool indicatorsEqual(const protocol::DaemonIndicatorState &a,
+                         const protocol::DaemonIndicatorState &b) noexcept {
+      return a.kind == b.kind && a.mode == b.mode && a.detectedLang == b.detectedLang &&
+             a.activeLayout == b.activeLayout && a.bypassReason == b.bypassReason &&
+             a.suppressionScope == b.suppressionScope &&
+             a.remainingPauseSeconds == b.remainingPauseSeconds &&
+             a.offlineOnly == b.offlineOnly;
+    }
+
+  } // namespace
+
+  CoreFsm::CoreFsm(protocol::DaemonConfig config) : config_(std::move(config)) {
+    for (const auto &app : config_.persistentBlockedApps) {
+      persistentBlockedApps_.insert(app);
+    }
+    indicator_.kind = protocol::IndicatorKind::Active;
+    indicator_.mode = config_.mode;
+    indicator_.activeLayout = config_.enLayout;
+    indicator_.offlineOnly = config_.offlineOnly;
+  }
+
+  FsmState CoreFsm::state() const noexcept {
+    return state_;
+  }
+
+  const protocol::DaemonConfig &CoreFsm::config() const noexcept {
+    return config_;
+  }
+
+  const protocol::DaemonIndicatorState &CoreFsm::indicator() const noexcept {
+    return indicator_;
+  }
+
+  const LineBuffer &CoreFsm::buffer() const noexcept {
+    return buffer_;
+  }
+
+  const protocol::FocusContext &CoreFsm::focus() const noexcept {
+    return focus_;
+  }
+
+  bool CoreFsm::isPaused() const noexcept {
+    return paused_;
+  }
+
+  const std::unordered_set<std::string> &CoreFsm::sessionBlockedApps() const noexcept {
+    return sessionBlockedApps_;
+  }
+
+  const std::unordered_set<std::string> &CoreFsm::persistentBlockedApps() const noexcept {
+    return persistentBlockedApps_;
+  }
+
+  bool CoreFsm::isBoundaryDelimiter(std::string_view utf8) noexcept {
+    return utf8 == " " || utf8 == "." || utf8 == "," || utf8 == "!" || utf8 == "?" ||
+           utf8 == ":" || utf8 == ";";
+  }
+
+  void CoreFsm::refreshIndicator(std::uint64_t nowSeconds, bool &changed) {
+    protocol::DaemonIndicatorState next;
+    next.mode = config_.mode;
+    next.detectedLang = indicator_.detectedLang;
+    next.activeLayout = indicator_.activeLayout;
+    next.offlineOnly = config_.offlineOnly;
+
+    if (paused_) {
+      next.kind = protocol::IndicatorKind::Paused;
+      if (pauseUntilSeconds_.has_value()) {
+        next.remainingPauseSeconds =
+            (*pauseUntilSeconds_ > nowSeconds) ? (*pauseUntilSeconds_ - nowSeconds) : 0;
+      }
+    } else if (!focus_.appId.empty() && persistentBlockedApps_.contains(focus_.appId)) {
+      next.kind = protocol::IndicatorKind::AppSuppressed;
+      next.suppressionScope = protocol::SuppressionScope::Persistent;
+    } else if (!focus_.appId.empty() && sessionBlockedApps_.contains(focus_.appId)) {
+      next.kind = protocol::IndicatorKind::AppSuppressed;
+      next.suppressionScope = protocol::SuppressionScope::Session;
+    } else if (ContextGuard::isSensitivePurpose(focus_.purpose)) {
+      next.kind = protocol::IndicatorKind::GuardBypassed;
+      next.bypassReason = protocol::GuardVerdict::BlockSensitiveField;
+    } else {
+      next.kind = protocol::IndicatorKind::Active;
+    }
+
+    if (!indicatorsEqual(indicator_, next)) {
+      indicator_ = std::move(next);
+      changed = true;
+    }
+  }
+
+  FsmStepResult CoreFsm::onFocusChanged(const protocol::FocusContext &focus) {
+    FsmStepResult result;
+    focus_ = focus;
+    buffer_.flush();
+
+    const auto verdict =
+        ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_, persistentBlockedApps_);
+    state_ = (verdict == protocol::GuardVerdict::Allow) ? FsmState::Idle : FsmState::Bypassed;
+    refreshIndicator(lastNowSeconds_, result.indicatorChanged);
+    return result;
+  }
+
+  FsmStepResult CoreFsm::onLayoutChanged(std::string_view xkbLayout) {
+    FsmStepResult result;
+    indicator_.activeLayout = std::string(xkbLayout);
+    result.indicatorChanged = true;
+    return result;
+  }
+
+  FsmStepResult CoreFsm::onCursorMoved() {
+    FsmStepResult result;
+    buffer_.flush();
+    if (state_ != FsmState::Bypassed) {
+      state_ = FsmState::Idle;
+    }
+    return result;
+  }
+
+  FsmStepResult CoreFsm::onExternalPaste() {
+    FsmStepResult result;
+    buffer_.flush();
+    if (state_ != FsmState::Bypassed) {
+      state_ = FsmState::Idle;
+    }
+    return result;
+  }
+
+  FsmStepResult CoreFsm::onKeyStroke(const protocol::KeyStrokeEvent &ev) {
+    FsmStepResult result;
+
+    // Keyboard shortcuts (Ctrl/Alt/Super) flush composing state without altering text.
+    if (ev.ctrl || ev.alt || ev.super) {
+      buffer_.invalidateUndo();
+      if (state_ != FsmState::Bypassed) {
+        buffer_.flush();
+        state_ = FsmState::Idle;
+      }
+      return result;
+    }
+
+    const auto ctxVerdict =
+        ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_, persistentBlockedApps_);
+    if (ctxVerdict != protocol::GuardVerdict::Allow) {
+      buffer_.flush();
+      state_ = FsmState::Bypassed;
+      refreshIndicator(lastNowSeconds_, result.indicatorChanged);
+      return result;
+    }
+
+    // Backspace key (X11/XKB keysym 0xff08) or ASCII DEL/BS.
+    if (ev.keysym == 0xff08U || ev.utf8 == "\b" || ev.utf8 == "\x7f") {
+      buffer_.backspace();
+      if (state_ == FsmState::UndoWindow) {
+        buffer_.invalidateUndo();
+        state_ = FsmState::Composing;
+      }
+      return result;
+    }
+
+    // Enter key flushes line buffer and invalidates UndoWindow.
+    if (ev.keysym == 0xff0dU || ev.utf8 == "\n" || ev.utf8 == "\r") {
+      buffer_.flush();
+      state_ = FsmState::Idle;
+      return result;
+    }
+
+    if (ev.utf8.empty()) {
+      return result;
+    }
+
+    if (isBoundaryDelimiter(ev.utf8)) {
+      const std::string token = buffer_.commitToken();
+      if (token.empty()) {
+        state_ = FsmState::Idle;
+        return result;
+      }
+
+      protocol::DecisionEvent decision;
+      decision.txId = nextTxId_++;
+      decision.generationId = buffer_.generationId();
+      decision.token = token;
+      decision.delimiter = ev.utf8;
+      decision.activeLayout = indicator_.activeLayout;
+      decision.targetLayout = indicator_.activeLayout;
+      decision.mode = config_.mode;
+
+      if (buffer_.isSuppressed(token)) {
+        decision.guardVerdict = protocol::GuardVerdict::Allow;
+        decision.reasonFeatures.emplace_back("suppressed_after_undo");
+        state_ = FsmState::Idle;
+      } else {
+        decision.guardVerdict = ContextGuard::evaluateToken(token);
+        if (decision.guardVerdict != protocol::GuardVerdict::Allow) {
+          decision.reasonFeatures.emplace_back(std::string(protocol::toString(decision.guardVerdict)));
+          state_ = FsmState::Idle;
+        } else if (config_.mode == protocol::OperationMode::Shadow) {
+          decision.reasonFeatures.emplace_back("shadow_mode_no_edit");
+          state_ = FsmState::Suggested;
+        } else {
+          state_ = FsmState::Idle;
+        }
+      }
+
+      result.decision = std::move(decision);
+      return result;
+    }
+
+    buffer_.appendUtf8(ev.utf8);
+    state_ = FsmState::Composing;
+    return result;
+  }
+
+  FsmStepResult CoreFsm::onTick(std::uint64_t nowSeconds) {
+    FsmStepResult result;
+    lastNowSeconds_ = nowSeconds;
+
+    if (paused_ && pauseUntilSeconds_.has_value() && nowSeconds >= *pauseUntilSeconds_) {
+      paused_ = false;
+      pauseUntilSeconds_.reset();
+      buffer_.flush();
+      const auto verdict =
+          ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_, persistentBlockedApps_);
+      state_ = (verdict == protocol::GuardVerdict::Allow) ? FsmState::Idle : FsmState::Bypassed;
+      refreshIndicator(nowSeconds, result.indicatorChanged);
+    } else if (paused_ && pauseUntilSeconds_.has_value()) {
+      refreshIndicator(nowSeconds, result.indicatorChanged);
+    }
+
+    return result;
+  }
+
+  FsmStepResult CoreFsm::onControlCommand(const protocol::ControlCommand &cmd,
+                                          std::uint64_t nowSeconds) {
+    FsmStepResult result;
+    lastNowSeconds_ = nowSeconds;
+
+    switch (cmd.type) {
+    case protocol::ControlCommandType::Pause: {
+      paused_ = true;
+      if (cmd.durationSeconds.has_value()) {
+        pauseUntilSeconds_ = nowSeconds + *cmd.durationSeconds;
+      } else {
+        pauseUntilSeconds_.reset();
+      }
+      buffer_.flush();
+      state_ = FsmState::Bypassed;
+      refreshIndicator(nowSeconds, result.indicatorChanged);
+      break;
+    }
+    case protocol::ControlCommandType::Resume: {
+      paused_ = false;
+      pauseUntilSeconds_.reset();
+      buffer_.flush();
+      const auto verdict =
+          ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_, persistentBlockedApps_);
+      state_ = (verdict == protocol::GuardVerdict::Allow) ? FsmState::Idle : FsmState::Bypassed;
+      refreshIndicator(nowSeconds, result.indicatorChanged);
+      break;
+    }
+    case protocol::ControlCommandType::ToggleKillSwitch: {
+      if (paused_) {
+        paused_ = false;
+        pauseUntilSeconds_.reset();
+        buffer_.flush();
+        const auto verdict =
+            ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_, persistentBlockedApps_);
+        state_ = (verdict == protocol::GuardVerdict::Allow) ? FsmState::Idle : FsmState::Bypassed;
+      } else {
+        paused_ = true;
+        if (cmd.durationSeconds.has_value()) {
+          pauseUntilSeconds_ = nowSeconds + *cmd.durationSeconds;
+        } else {
+          pauseUntilSeconds_.reset();
+        }
+        buffer_.flush();
+        state_ = FsmState::Bypassed;
+      }
+      refreshIndicator(nowSeconds, result.indicatorChanged);
+      break;
+    }
+    case protocol::ControlCommandType::SuppressApp: {
+      const std::string target = cmd.appId.value_or(focus_.appId);
+      const auto scope = cmd.scope.value_or(protocol::SuppressionScope::Session);
+      if (!target.empty()) {
+        if (scope == protocol::SuppressionScope::Persistent) {
+          persistentBlockedApps_.insert(target);
+        } else {
+          sessionBlockedApps_.insert(target);
+        }
+      }
+      if (target == focus_.appId) {
+        buffer_.flush();
+        state_ = FsmState::Bypassed;
+      }
+      refreshIndicator(nowSeconds, result.indicatorChanged);
+      break;
+    }
+    case protocol::ControlCommandType::UnsuppressApp: {
+      const std::string target = cmd.appId.value_or(focus_.appId);
+      if (!target.empty()) {
+        sessionBlockedApps_.erase(target);
+        persistentBlockedApps_.erase(target);
+      }
+      const auto verdict =
+          ContextGuard::evaluateContext(focus_, paused_, sessionBlockedApps_, persistentBlockedApps_);
+      state_ = (verdict == protocol::GuardVerdict::Allow) ? FsmState::Idle : FsmState::Bypassed;
+      refreshIndicator(nowSeconds, result.indicatorChanged);
+      break;
+    }
+    case protocol::ControlCommandType::UndoLast: {
+      if (state_ == FsmState::UndoWindow) {
+        if (auto tx = buffer_.consumeUndo(); tx.has_value()) {
+          buffer_.suppressToken(tx->origToken);
+          indicator_.activeLayout = tx->prevLayout;
+          result.undoneTx = std::move(tx);
+          result.indicatorChanged = true;
+        }
+        state_ = FsmState::Idle;
+      }
+      break;
+    }
+    case protocol::ControlCommandType::SetMode: {
+      if (cmd.mode.has_value()) {
+        config_.mode = *cmd.mode;
+        refreshIndicator(nowSeconds, result.indicatorChanged);
+      }
+      break;
+    }
+    case protocol::ControlCommandType::GetStatus:
+      refreshIndicator(nowSeconds, result.indicatorChanged);
+      break;
+    }
+
+    return result;
+  }
+
+  void CoreFsm::enterUndoWindow(UndoTransaction tx) {
+    indicator_.activeLayout = tx.newLayout;
+    buffer_.recordUndo(std::move(tx));
+    state_ = FsmState::UndoWindow;
+  }
+
+} // namespace autolayout::core
