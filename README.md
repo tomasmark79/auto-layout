@@ -104,7 +104,7 @@ nix develop ./nix#windows --command make package-windows-installer
 
 ### Windows Modes & Installer
 
-The Windows installer (`AutoLayout-0.0.1-Setup.exe`, built with NSIS) installs per-user into `%LOCALAPPDATA%\AutoLayout` (no admin rights required) with optional login autostart and a system tray icon. It uses the `czenglish` mapping and targets the **first Czech keyboard layout in order**.
+The Windows installer (`AutoLayout-*-Setup.exe`, built with NSIS) is automatically published to [GitHub Releases](https://github.com/tomasmark79/auto-layout/releases/latest) on every build of `main`. It installs per-user into `%LOCALAPPDATA%\AutoLayout` (no admin rights required) with optional login autostart and a system tray icon. It uses the `czenglish` mapping and targets the **first Czech keyboard layout in order**.
 
 ```powershell
 # Auto Mode hidden in the system tray (default Start Menu / autostart shortcut)

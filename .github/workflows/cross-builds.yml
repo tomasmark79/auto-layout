@@ -11,6 +11,7 @@ on:
       - "meson.build"
       - "meson_options.txt"
       - "nix/**"
+      - "packaging/**"
       - "scripts/**"
       - "src/**"
   pull_request:
@@ -23,15 +24,17 @@ on:
       - "meson.build"
       - "meson_options.txt"
       - "nix/**"
+      - "packaging/**"
       - "scripts/**"
       - "src/**"
+  workflow_dispatch:
 
 jobs:
   cross-builds:
     runs-on: ubuntu-latest
     permissions:
       id-token: write
-      contents: read
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -61,3 +64,32 @@ jobs:
         with:
           name: auto-layout-windows-installer
           path: build/AutoLayout-*-Setup.exe
+
+      - name: Publish Windows installer to GitHub Release
+        if: matrix.arch == 'windows' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(build/AutoLayout-*-Setup.exe)
+          test "${#installers[@]}" -eq 1
+          SETUP_EXE="${installers[0]}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            TITLE="AutoLayout ${GITHUB_REF_NAME}"
+          else
+            TAG="latest"
+            TITLE="AutoLayout Latest"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$SETUP_EXE" --clobber
+            gh release edit "$TAG" --target "$GITHUB_SHA" --latest
+          else
+            gh release create "$TAG" "$SETUP_EXE" \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes "Automated Windows NSIS installer build (includes offline CZ/EN dictionaries and czenglish layout profile)." \
+              --latest
+          fi
