@@ -91,6 +91,7 @@ lib_sources = [
   'src/lib/Core/LayoutMap.cpp',
   'src/lib/Core/Guard.cpp',
   'src/lib/Core/Buffer.cpp',
+  'src/lib/Core/Estimator.cpp',
   'src/lib/Core/Fsm.cpp',
   'src/lib/Utils/UtilsFactory.cpp',
   'src/lib/Utils/Assets/AssetManager.cpp',

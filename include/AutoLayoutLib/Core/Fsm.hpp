@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AutoLayoutLib/Core/Buffer.hpp"
+#include "AutoLayoutLib/Core/Estimator.hpp"
 #include "AutoLayoutLib/Protocol/Contracts.hpp"
 
 #include <cstdint>
@@ -30,6 +31,7 @@ namespace autolayout::core {
   class CoreFsm {
   public:
     explicit CoreFsm(protocol::DaemonConfig config);
+    CoreFsm(protocol::DaemonConfig config, LanguageLayoutEstimator estimator);
 
     [[nodiscard]] FsmState state() const noexcept;
     [[nodiscard]] const protocol::DaemonConfig &config() const noexcept;
@@ -56,6 +58,7 @@ namespace autolayout::core {
     void refreshIndicator(std::uint64_t nowSeconds, bool &changed);
 
     protocol::DaemonConfig config_;
+    LanguageLayoutEstimator estimator_;
     FsmState state_{FsmState::Idle};
     protocol::FocusContext focus_;
     protocol::DaemonIndicatorState indicator_;

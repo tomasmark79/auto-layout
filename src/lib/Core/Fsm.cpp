@@ -16,7 +16,11 @@ namespace autolayout::core {
 
   } // namespace
 
-  CoreFsm::CoreFsm(protocol::DaemonConfig config) : config_(std::move(config)) {
+  CoreFsm::CoreFsm(protocol::DaemonConfig config)
+      : CoreFsm(std::move(config), LanguageLayoutEstimator::makeDefault()) {}
+
+  CoreFsm::CoreFsm(protocol::DaemonConfig config, LanguageLayoutEstimator estimator)
+      : config_(std::move(config)), estimator_(std::move(estimator)) {
     for (const auto &app : config_.persistentBlockedApps) {
       persistentBlockedApps_.insert(app);
     }
@@ -176,6 +180,7 @@ namespace autolayout::core {
     }
 
     if (isBoundaryDelimiter(ev.utf8)) {
+      const std::vector<std::string> recentWords = buffer_.words();
       const std::string token = buffer_.commitToken();
       if (token.empty()) {
         state_ = FsmState::Idle;
@@ -200,11 +205,26 @@ namespace autolayout::core {
         if (decision.guardVerdict != protocol::GuardVerdict::Allow) {
           decision.reasonFeatures.emplace_back(std::string(protocol::toString(decision.guardVerdict)));
           state_ = FsmState::Idle;
-        } else if (config_.mode == protocol::OperationMode::Shadow) {
-          decision.reasonFeatures.emplace_back("shadow_mode_no_edit");
-          state_ = FsmState::Suggested;
         } else {
-          state_ = FsmState::Idle;
+          const EstimationResult est =
+              estimator_.evaluate(token, recentWords, indicator_.activeLayout, indicator_.detectedLang);
+          decision.detectedLang = est.detectedLang;
+          decision.confidence = est.confidence;
+          decision.plannedEdit = est.plannedEdit;
+          decision.targetLayout = est.shouldSwitchLayout ? est.targetLayout : indicator_.activeLayout;
+          decision.reasonFeatures = est.reasonFeatures;
+
+          if (est.detectedLang != protocol::Language::Unknown && est.confidence >= 0.7) {
+            indicator_.detectedLang = est.detectedLang;
+            result.indicatorChanged = true;
+          }
+
+          if (config_.mode == protocol::OperationMode::Shadow) {
+            decision.reasonFeatures.emplace_back("shadow_mode_no_edit");
+            state_ = FsmState::Suggested;
+          } else {
+            state_ = FsmState::Idle;
+          }
         }
       }
 

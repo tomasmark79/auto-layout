@@ -5,6 +5,7 @@ test_sources = [
   'ConsoleLoggerTest.cpp',
   'CustomStringsLoaderTest.cpp',
   'DirectoryManagerTest.cpp',
+  'EstimatorAndShadowTest.cpp',
   'FileReaderTest.cpp',
   'FileWriterTest.cpp',
   'FsmKillSwitchUndoTest.cpp',
