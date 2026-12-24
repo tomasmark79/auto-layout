@@ -111,6 +111,8 @@ namespace {
       dictCandidates.emplace_back(envDir);
     }
     dictCandidates.emplace_back(std::filesystem::path(assetsDir) / "dicts");
+    dictCandidates.emplace_back(std::filesystem::current_path() / "build" / "builddir-debug" /
+                                "assets" / "dicts");
     dictCandidates.emplace_back("/run/current-system/sw/share/auto-layout/dicts");
 
     for (const auto &candidate : dictCandidates) {
@@ -700,6 +702,11 @@ int main(int argc, char **argv) {
       const auto layoutMap = loaded.estimator.layoutMap();
       core::CoreFsm fsm(cfg, std::move(loaded.estimator));
       fsm.onFocusChanged({"cli", "Shadow Mode", protocol::ContentPurpose::Normal});
+
+      if ((shadowRepl || shadowUmbriel || autoUmbriel) && loaded.dictSource == "builtin") {
+        std::cerr << "Warning: full Hunspell dictionary not found (running with tiny builtin "
+                     "lexicon; run 'make debug' inside nix develop or set AUTO_LAYOUT_DICT_DIR).\n";
+      }
 
       if (autoUmbriel) {
         return runAutoUmbriel(fsm, layoutMap, loaded.lexiconEntries, loaded.dictSource, noSwitch,

@@ -286,6 +286,20 @@ TEST(EstimatorAndShadowTest, FullHunspellDictionaryCoverage) {
   EXPECT_EQ(kolibrik.targetLayout, "cze");
   EXPECT_TRUE(kolibrik.shouldSwitchLayout);
 
+  const auto zluty = est.evaluate("6lut7", {"Jsem"}, "us", Language::Cz);
+  EXPECT_EQ(zluty.detectedLang, Language::Cz);
+  ASSERT_TRUE(zluty.plannedEdit.has_value());
+  EXPECT_EQ(*zluty.plannedEdit, "žlutý");
+  EXPECT_EQ(zluty.targetLayout, "cze");
+  EXPECT_TRUE(zluty.shouldSwitchLayout);
+
+  const auto konicek = est.evaluate("kon94ek", {"Jsem", "6lut7"}, "us", Language::Cz);
+  EXPECT_EQ(konicek.detectedLang, Language::Cz);
+  ASSERT_TRUE(konicek.plannedEdit.has_value());
+  EXPECT_EQ(*konicek.plannedEdit, "koníček");
+  EXPECT_EQ(konicek.targetLayout, "cze");
+  EXPECT_TRUE(konicek.shouldSwitchLayout);
+
   // Out-of-vocabulary czenglish typo must NOT be rewritten blindly.
   const auto oovTypo = est.evaluate("zlutou3k7", {}, "us", Language::Cz);
   EXPECT_EQ(oovTypo.detectedLang, Language::Cz);

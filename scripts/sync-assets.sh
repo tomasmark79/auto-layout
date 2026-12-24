@@ -16,7 +16,14 @@ if [[ -z "$DEST_DIR" || "$DEST_DIR" == "/" || "$DEST_DIR" == "$SOURCE_DIR" ]]; t
     exit 1
 fi
 
-if [[ -d "$DEST_DIR" ]] && diff -qr "$SOURCE_DIR" "$DEST_DIR" >/dev/null; then
+link_dicts() {
+    if [[ -n "${AUTO_LAYOUT_DICT_DIR:-}" && -d "$AUTO_LAYOUT_DICT_DIR" ]]; then
+        ln -sfn "$AUTO_LAYOUT_DICT_DIR" "$DEST_DIR/dicts"
+    fi
+}
+
+if [[ -d "$DEST_DIR" ]] && diff -qr --exclude=dicts "$SOURCE_DIR" "$DEST_DIR" >/dev/null; then
+    link_dicts
     if [[ ! -e "$STAMP_FILE" ]]; then
         touch "$STAMP_FILE"
     fi
@@ -26,4 +33,5 @@ fi
 mkdir -p "$DEST_DIR"
 find "$DEST_DIR" -mindepth 1 -delete
 cp -a "$SOURCE_DIR/." "$DEST_DIR/"
+link_dicts
 touch "$STAMP_FILE"
