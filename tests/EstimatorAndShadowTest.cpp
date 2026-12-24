@@ -286,6 +286,22 @@ TEST(EstimatorAndShadowTest, FullHunspellDictionaryCoverage) {
   EXPECT_EQ(kolibrik.targetLayout, "cze");
   EXPECT_TRUE(kolibrik.shouldSwitchLayout);
 
+  // Out-of-vocabulary czenglish typo must NOT be rewritten blindly.
+  const auto oovTypo = est.evaluate("zlutou3k7", {}, "us", Language::Cz);
+  EXPECT_EQ(oovTypo.detectedLang, Language::Cz);
+  EXPECT_FALSE(oovTypo.plannedEdit.has_value());
+  EXPECT_FALSE(oovTypo.shouldSwitchLayout);
+
+  // Bilingual tie-breaker ("pro", "mam") follows sentence context.
+  const auto proInCz = est.evaluate("pro", {"potřebná"}, "us", Language::Cz);
+  EXPECT_EQ(proInCz.detectedLang, Language::Cz);
+  const auto proInEn = est.evaluate("pro", {"review"}, "us", Language::En);
+  EXPECT_EQ(proInEn.detectedLang, Language::En);
+  const auto mamInCz = est.evaluate("mam", {"ahoj"}, "us", Language::Cz);
+  EXPECT_EQ(mamInCz.detectedLang, Language::Cz);
+  ASSERT_TRUE(mamInCz.plannedEdit.has_value());
+  EXPECT_EQ(*mamInCz.plannedEdit, "mám");
+
   // Pure English sentence stays free of false switches.
   DaemonConfig cfg;
   cfg.mode = OperationMode::Shadow;

@@ -65,7 +65,9 @@ TEST(GuardAndEgressTest, BlocksTechnicalAndAmbiguousTokens) {
   EXPECT_EQ(ContextGuard::evaluateToken("v1.2.3"), GuardVerdict::BlockTechnicalToken);
   EXPECT_EQ(ContextGuard::evaluateToken("user@example.com"), GuardVerdict::BlockTechnicalToken);
 
-  for (const auto *token : {"ok", "no", "do", "to", "by", "od", "hi", "cd", "ls", "na", "se"}) {
+  for (const auto *token :
+       {"ok", "no", "do", "to", "by", "od", "hi", "cd", "ls", "na", "se", "a", "i", "k", "o", "s",
+        "u", "v", "z"}) {
     EXPECT_EQ(ContextGuard::evaluateToken(token), GuardVerdict::BlockAmbiguousShort)
         << "Token: " << token;
   }

@@ -1,6 +1,8 @@
 #include <AutoLayoutLib/Adapters/EvdevShadowCapture.hpp>
 #include <AutoLayoutLib/Adapters/UmbrielAdapter.hpp>
+#include <AutoLayoutLib/Adapters/WtypeTextInjector.hpp>
 #include <AutoLayoutLib/AutoLayoutLib.hpp>
+#include <AutoLayoutLib/Core/Corrector.hpp>
 #include <AutoLayoutLib/Core/Estimator.hpp>
 #include <AutoLayoutLib/Core/Fsm.hpp>
 #include <AutoLayoutLib/Core/LayoutMap.hpp>
@@ -439,6 +441,173 @@ namespace {
 #endif
   }
 
+  int runAutoUmbriel(autolayout::core::CoreFsm &fsm, const autolayout::core::LayoutMap &layoutMap,
+                     std::size_t lexiconEntries, const std::string &dictSource, bool noSwitch,
+                     bool jsonMode) {
+#if !defined(__linux__)
+    (void)fsm;
+    (void)layoutMap;
+    (void)lexiconEntries;
+    (void)dictSource;
+    (void)noSwitch;
+    (void)jsonMode;
+    std::cerr << "--auto-umbriel is only supported on Linux\n";
+    return EXIT_FAILURE;
+#else
+    using namespace autolayout::adapters;
+    using namespace autolayout::core;
+    using namespace autolayout::protocol;
+
+    gStopSignal.store(false);
+    std::signal(SIGINT, handleStopSignal);
+    std::signal(SIGTERM, handleStopSignal);
+
+    std::mutex fsmMutex;
+    std::atomic<bool> isInjecting{false};
+    std::uint64_t tick = 0;
+
+    UmbrielAdapter umbriel;
+    EvdevShadowCapture capture(layoutMap);
+    ReverseCorrector corrector;
+    WtypeTextInjector injector(
+        [&](std::uint64_t expectedGen) { return fsm.buffer().generationId() == expectedGen; },
+        &isInjecting);
+
+    umbriel.onFocusChanged([&](const FocusContext &focus) {
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      fsm.onFocusChanged(focus);
+      std::cout << "[focus] app=" << (focus.appId.empty() ? "<none>" : focus.appId)
+                << " purpose=" << toString(focus.purpose)
+                << " indicator=" << toString(fsm.indicator().kind) << std::endl;
+    });
+
+    umbriel.onLayoutChanged([&](std::string_view layout) {
+      std::string prev;
+      {
+        std::lock_guard<std::mutex> lock(fsmMutex);
+        prev = fsm.indicator().activeLayout;
+        fsm.onLayoutChanged(layout);
+      }
+      capture.setActiveLayout(layout);
+      std::cout << "[layout] " << prev << " -> " << layout << std::endl;
+    });
+
+    capture.onCursorMoved([&]() {
+      if (isInjecting.load()) {
+        return;
+      }
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      fsm.onCursorMoved();
+    });
+
+    capture.onKeyStroke([&](const KeyStrokeEvent &ev) {
+      // Ignore synthetic events emitted by wtype during correction/undo.
+      if (isInjecting.load()) {
+        return;
+      }
+
+      std::lock_guard<std::mutex> lock(fsmMutex);
+      ++tick;
+
+      // Global kill-switch: Ctrl+Alt+P toggles immediate pause/resume.
+      if (ev.ctrl && ev.alt && !ev.super &&
+          (ev.utf8 == "p" || ev.utf8 == "P" || ev.scancode == 25U)) {
+        ControlCommand cmd;
+        cmd.type = ControlCommandType::ToggleKillSwitch;
+        fsm.onControlCommand(cmd, tick);
+        std::cout << "[kill-switch] indicator=" << toString(fsm.indicator().kind) << std::endl;
+        return;
+      }
+
+      // Single-step Undo: Alt+Backspace restores the last edited token + previous layout.
+      if (ev.alt && !ev.ctrl && !ev.super && ev.keysym == 0xff08U) {
+        if (fsm.state() == FsmState::UndoWindow) {
+          const bool ok = corrector.applyUndo(fsm, injector, umbriel, tick);
+          std::cout << "[undo] " << (ok ? "restored" : "failed")
+                    << " layout=" << fsm.indicator().activeLayout << std::endl;
+        }
+        return;
+      }
+
+      // Never process or rewrite inside sensitive, terminal, paused, or suppressed windows.
+      if (fsm.indicator().kind != IndicatorKind::Active) {
+        return;
+      }
+
+      auto step = fsm.onKeyStroke(ev);
+      if (!step.decision.has_value()) {
+        return;
+      }
+
+      DecisionEvent d = *step.decision;
+      if (noSwitch) {
+        d.targetLayout = d.activeLayout;
+      }
+
+      const bool shouldApply =
+          d.guardVerdict == GuardVerdict::Allow && d.confidence >= 0.90 &&
+          (d.plannedEdit.has_value() || d.targetLayout != d.activeLayout);
+
+      if (shouldApply) {
+        const auto outcome = corrector.applyDecision(fsm, d, injector, umbriel);
+        if (jsonMode) {
+          nlohmann::json j = d;
+          j["apply_status"] = static_cast<int>(outcome.status);
+          std::cout << j.dump() << std::endl;
+        } else if (outcome.status == CorrectionStatus::Applied) {
+          std::cout << "[applied] \"" << d.token << "\"";
+          if (d.plannedEdit.has_value()) {
+            std::cout << " -> \"" << *d.plannedEdit << "\"";
+          }
+          if (d.targetLayout != d.activeLayout) {
+            std::cout << " layout=" << d.activeLayout << "->" << d.targetLayout;
+          }
+          std::cout << " (Alt+Backspace = Undo)" << std::endl;
+        } else if (outcome.status == CorrectionStatus::AbortedRace) {
+          std::cout << "[aborted-race] \"" << d.token << "\"" << std::endl;
+        } else if (outcome.status == CorrectionStatus::LayoutSwitchFailed) {
+          std::cout << "[layout-switch-failed] \"" << d.token << "\" target=" << d.targetLayout
+                    << std::endl;
+        }
+      } else if (jsonMode) {
+        std::cout << nlohmann::json(d).dump() << std::endl;
+      }
+    });
+
+    std::cout << "AutoLayout live Phase 2 AUTO Mode (Umbriel/Wayland)\n"
+              << "Lexicon loaded: " << lexiconEntries << " entries (source: " << dictSource << ")\n"
+              << "Layout switching: " << (noSwitch ? "DISABLED (--no-switch)" : "ENABLED (us <-> cze)")
+              << "\n"
+              << "Shortcuts: Alt+Backspace = 1-step Undo | Ctrl+Alt+P = Kill-switch | Ctrl+C = Quit\n"
+              << std::flush;
+
+    if (!umbriel.start()) {
+      std::cerr << "Warning: failed to start 'umbriel subscribe keyboard_layout,windows'\n";
+    }
+    if (!capture.start()) {
+      umbriel.stop();
+      std::cerr << "Error: no readable keyboard devices found under /dev/input/event*\n";
+      return EXIT_FAILURE;
+    }
+
+    const auto devices = capture.openedDevices();
+    std::cout << "[capture] listening on " << devices.size() << " keyboard(s):";
+    for (const auto &d : devices) {
+      std::cout << ' ' << d;
+    }
+    std::cout << std::endl;
+
+    while (!gStopSignal.load()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+
+    capture.stop();
+    umbriel.stop();
+    std::cout << "\n[auto-umbriel] stopped cleanly." << std::endl;
+    return EXIT_SUCCESS;
+#endif
+  }
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -461,7 +630,11 @@ int main(int argc, char **argv) {
                           cxxopts::value<std::string>());
     options.add_options()("shadow-umbriel",
                           "Live read-only Shadow Mode attached to Umbriel + evdev keyboards");
-    options.add_options()("json", "Emit decision events as JSON lines (for --shadow-umbriel)");
+    options.add_options()("auto-umbriel",
+                          "Live Phase 2 Auto Mode on Umbriel/Wayland (wtype + ReverseCorrector)");
+    options.add_options()("no-switch",
+                          "Disable automatic layout switching in --auto-umbriel");
+    options.add_options()("json", "Emit decision events as JSON lines (for --shadow-umbriel / --auto-umbriel)");
     auto result = options.parse(argc, argv);
 
 #if !defined(__EMSCRIPTEN__)
@@ -471,6 +644,8 @@ int main(int argc, char **argv) {
     const bool shadowRepl = result.contains("shadow-repl");
     const bool hasReplay = result.contains("replay");
     const bool shadowUmbriel = result.contains("shadow-umbriel");
+    const bool autoUmbriel = result.contains("auto-umbriel");
+    const bool noSwitch = result.contains("no-switch");
     const bool jsonMode = result.contains("json");
 #else
     const bool showHelp = result.count("help") > 0;
@@ -479,6 +654,8 @@ int main(int argc, char **argv) {
     const bool shadowRepl = result.count("shadow-repl") > 0;
     const bool hasReplay = result.count("replay") > 0;
     const bool shadowUmbriel = result.count("shadow-umbriel") > 0;
+    const bool autoUmbriel = result.count("auto-umbriel") > 0;
+    const bool noSwitch = result.count("no-switch") > 0;
     const bool jsonMode = result.count("json") > 0;
 #endif
 
@@ -487,9 +664,9 @@ int main(int argc, char **argv) {
       return EXIT_SUCCESS;
     }
 
-    if (checkConfig || showStatus || shadowRepl || hasReplay || shadowUmbriel) {
+    if (checkConfig || showStatus || shadowRepl || hasReplay || shadowUmbriel || autoUmbriel) {
       protocol::DaemonConfig cfg;
-      cfg.mode = protocol::OperationMode::Shadow;
+      cfg.mode = autoUmbriel ? protocol::OperationMode::Auto : protocol::OperationMode::Shadow;
       cfg.offlineOnly = true;
       cfg.enLayout = "us";
       cfg.czLayoutProfile = "czenglish";
@@ -522,6 +699,10 @@ int main(int argc, char **argv) {
       core::CoreFsm fsm(cfg, std::move(loaded.estimator));
       fsm.onFocusChanged({"cli", "Shadow Mode", protocol::ContentPurpose::Normal});
 
+      if (autoUmbriel) {
+        return runAutoUmbriel(fsm, layoutMap, loaded.lexiconEntries, loaded.dictSource, noSwitch,
+                              jsonMode);
+      }
       if (shadowUmbriel) {
         return runShadowUmbriel(fsm, layoutMap, loaded.lexiconEntries, loaded.dictSource, jsonMode);
       }

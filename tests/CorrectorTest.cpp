@@ -1,6 +1,7 @@
 #include <AutoLayoutLib/Adapters/ILayoutBackend.hpp>
 #include <AutoLayoutLib/Adapters/ITextInjector.hpp>
 #include <AutoLayoutLib/Adapters/UmbrielAdapter.hpp>
+#include <AutoLayoutLib/Adapters/WtypeTextInjector.hpp>
 #include <AutoLayoutLib/Core/Corrector.hpp>
 #include <AutoLayoutLib/Core/Fsm.hpp>
 #include <gtest/gtest.h>
@@ -186,4 +187,18 @@ TEST(CorrectorTest, UmbrielEventParser) {
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("kitty"), ContentPurpose::Terminal);
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("org.keepassxc.KeePassXC"), ContentPurpose::Password);
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("google-chrome"), ContentPurpose::Normal);
+}
+
+TEST(CorrectorTest, WtypeArgvBuilder) {
+  const auto argv = WtypeTextInjector::buildArgv(3, "prosím ");
+  ASSERT_EQ(argv.size(), 9U);
+  EXPECT_EQ(argv[0], "wtype");
+  EXPECT_EQ(argv[1], "-k");
+  EXPECT_EQ(argv[2], "BackSpace");
+  EXPECT_EQ(argv[3], "-k");
+  EXPECT_EQ(argv[4], "BackSpace");
+  EXPECT_EQ(argv[5], "-k");
+  EXPECT_EQ(argv[6], "BackSpace");
+  EXPECT_EQ(argv[7], "--");
+  EXPECT_EQ(argv[8], "prosím ");
 }

@@ -76,7 +76,8 @@ namespace autolayout::core {
 
   bool ContextGuard::isAmbiguousShortToken(std::string_view token) {
     static const std::unordered_set<std::string> kAmbiguous = {
-        "ok", "no", "do", "to", "by", "od", "hi", "cd", "ls", "na", "se", "a", "i",
+        "ok", "no", "do", "to", "by", "od", "hi", "cd", "ls", "na", "se",
+        "a",  "i",  "k",  "o",  "s",  "u",  "v",  "z",
     };
     return kAmbiguous.contains(toLowerAscii(token));
   }

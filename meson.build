@@ -114,6 +114,7 @@ if is_native
   lib_sources += [
     'src/lib/Adapters/UmbrielAdapter.cpp',
     'src/lib/Adapters/EvdevShadowCapture.cpp',
+    'src/lib/Adapters/WtypeTextInjector.cpp',
   ]
 endif
 

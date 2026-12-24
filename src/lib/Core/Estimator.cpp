@@ -559,20 +559,30 @@ namespace autolayout::core {
         const bool inCzDict = inExactCzDict || asciiResolved.has_value();
         const bool longEnoughCzWord =
             countCodepoints(lowerMapped) >= 3 && containsCzechDiacritic(lowerMapped);
-        if (inCzDict || longEnoughCzWord) {
+        if (inCzDict) {
           const std::string resolved =
               (!inExactCzDict && asciiResolved.has_value()) ? *asciiResolved : lowerMapped;
           res.detectedLang = protocol::Language::Cz;
-          res.czScore = inCzDict ? 0.95 : 0.86;
+          res.czScore = 0.95;
           res.enScore = 0.0;
           res.confidence = res.czScore;
           res.plannedEdit = preserveCase(token, resolved);
           res.targetLayout = czLayout;
           res.shouldSwitchLayout = true;
           res.reasonFeatures.emplace_back("czenglish_us_remap");
-          if (inCzDict) {
-            res.reasonFeatures.emplace_back("cz_diacritics_lexicon");
-          }
+          res.reasonFeatures.emplace_back("cz_diacritics_lexicon");
+          return res;
+        }
+        if (longEnoughCzWord) {
+          // Out-of-vocabulary remap (e.g. typo "zlutou3k7" -> "zlutoušký"):
+          // do NOT rewrite blindly or force a layout switch.
+          res.detectedLang = protocol::Language::Cz;
+          res.czScore = 0.75;
+          res.enScore = 0.0;
+          res.confidence = 0.75;
+          res.plannedEdit.reset();
+          res.shouldSwitchLayout = false;
+          res.reasonFeatures.emplace_back("czenglish_us_remap_oov");
           return res;
         }
       }
@@ -633,7 +643,18 @@ namespace autolayout::core {
       }
     }
 
-    // 6) Final language decision and layout-switch hysteresis.
+    // 6) Contextual tie-breaker for bilingual tokens (e.g. "pro", "mam").
+    if (res.czScore > 0.0 && res.enScore > 0.0) {
+      if (prevIsCz || sessionLang == protocol::Language::Cz) {
+        res.czScore += 0.25;
+        res.reasonFeatures.emplace_back("cz_sentence_context");
+      } else if (prevIsEn || sessionLang == protocol::Language::En) {
+        res.enScore += 0.25;
+        res.reasonFeatures.emplace_back("en_sentence_context");
+      }
+    }
+
+    // 7) Final language decision and layout-switch hysteresis.
     if (res.czScore > res.enScore && res.czScore >= 0.45) {
       res.detectedLang = protocol::Language::Cz;
       res.confidence = std::min(0.98, res.czScore);
