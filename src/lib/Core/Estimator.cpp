@@ -627,7 +627,8 @@ namespace autolayout::core {
       matchedLexicon = true;
       res.reasonFeatures.emplace_back("cz_diacritics_lexicon");
       const std::string candidate = preserveCase(token, *diac);
-      if (candidate != token) {
+      if (candidate != token &&
+          (isCuratedCz || (countCodepoints(token) >= 3 && !lexicon_.isEnWord(lowerRaw)))) {
         res.plannedEdit = candidate;
       }
     }
@@ -713,9 +714,8 @@ namespace autolayout::core {
         res.shouldSwitchLayout = true;
       }
     } else if (activeLayout == czLayout && res.detectedLang == protocol::Language::En &&
-               res.confidence >= 0.85) {
-      if (prevIsEn ||
-          (recentWords.empty() && sessionLang != protocol::Language::Cz && res.czScore == 0.0)) {
+               res.confidence >= 0.85 && res.czScore == 0.0 && countCodepoints(token) >= 3) {
+      if (prevIsEn || (recentWords.empty() && sessionLang != protocol::Language::Cz)) {
         res.targetLayout = enLayout_;
         res.shouldSwitchLayout = true;
       }

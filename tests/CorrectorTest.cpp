@@ -190,6 +190,8 @@ TEST(CorrectorTest, UmbrielEventParser) {
   EXPECT_EQ(UmbrielAdapter::classifyPurpose(".virt-manager-wrapped"), ContentPurpose::Terminal);
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("virt-viewer"), ContentPurpose::Terminal);
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("org.remmina.Remmina"), ContentPurpose::Terminal);
+  EXPECT_EQ(UmbrielAdapter::classifyPurpose("outs-local-rdp-53838e29dfb845efa790aa39675a75d2"),
+            ContentPurpose::Terminal);
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("rustdesk"), ContentPurpose::Terminal);
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("org.keepassxc.KeePassXC"), ContentPurpose::Password);
   EXPECT_EQ(UmbrielAdapter::classifyPurpose("google-chrome"), ContentPurpose::Normal);

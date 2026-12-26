@@ -506,3 +506,45 @@ TEST(EstimatorAndShadowTest, CzechToEnglishLayoutSwitching) {
     EXPECT_EQ(d[1].targetLayout, "cze");
   }
 }
+
+TEST(EstimatorAndShadowTest, PreventsFalseEnWordEditsAndBilingualCzeToUsSwitches) {
+  auto est = loadAssetEstimator();
+  const char *dictDir = std::getenv("AUTO_LAYOUT_DICT_DIR");
+  if (dictDir != nullptr && dictDir[0] != '\0') {
+    const std::string layoutPath =
+        std::string(AUTO_LAYOUT_SOURCE_DIR) + "/assets/layouts/czenglish.json";
+    const std::string lexPath =
+        std::string(AUTO_LAYOUT_SOURCE_DIR) + "/assets/lang/cz_en_lexicon.json";
+    std::ifstream layoutFile(layoutPath);
+    nlohmann::json layoutJson;
+    layoutFile >> layoutJson;
+    std::ifstream lexFile(lexPath);
+    nlohmann::json lexJson;
+    lexFile >> lexJson;
+    auto lexicon = LexiconData::fromJson(lexJson);
+    lexicon.mergeDictDirectory(dictDir);
+    est = LanguageLayoutEstimator(LayoutMap::fromJson(layoutJson), "us", std::move(lexicon));
+  }
+
+  // English/tech words inside Czech context must not be rewritten via Hunspell diacritics.
+  for (const auto *word : {"race", "ram"}) {
+    const auto r = est.evaluate(word, {"Jsem"}, "cze", Language::Cz);
+    EXPECT_FALSE(r.plannedEdit.has_value()) << "Unexpected edit for EN/tech word: " << word;
+  }
+
+  // 2-letter non-curated Hunspell remnants (e.g. "ky" -> "ký") must not be rewritten.
+  const auto ky = est.evaluate("ky", {"Jsem"}, "cze", Language::Cz);
+  EXPECT_FALSE(ky.plannedEdit.has_value());
+
+  // Curated 2-letter Czech diacritic word ("uz" -> "už") stays active.
+  const auto uz = est.evaluate("uz", {"Jsem"}, "cze", Language::Cz);
+  ASSERT_TRUE(uz.plannedEdit.has_value());
+  EXPECT_EQ(*uz.plannedEdit, "už");
+
+  // Bilingual and 2-letter words must never trigger a false cze -> us switch.
+  for (const auto *word : {"Ale", "ten", "pro", "so", "As"}) {
+    const auto r = est.evaluate(word, {"this"}, "cze", Language::En);
+    EXPECT_FALSE(r.shouldSwitchLayout) << "Unexpected cze->us switch for: " << word;
+    EXPECT_EQ(r.targetLayout, "cze") << "Unexpected targetLayout for: " << word;
+  }
+}

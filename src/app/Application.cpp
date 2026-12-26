@@ -466,15 +466,25 @@ namespace {
 #endif
   }
 
+  bool isPhysicalMismatchDecision(const autolayout::protocol::DecisionEvent &d) {
+    for (const auto &reason : d.reasonFeatures) {
+      if (reason == "czenglish_us_remap" || reason == "cze_numeric_mismatch") {
+        return true;
+      }
+    }
+    return false;
+  }
+
   int runAutoUmbriel(autolayout::core::CoreFsm &fsm, const autolayout::core::LayoutMap &layoutMap,
                      std::size_t lexiconEntries, const std::string &dictSource, bool noSwitch,
-                     bool jsonMode) {
+                     bool onlyMismatch, bool jsonMode) {
 #if !defined(__linux__)
     (void)fsm;
     (void)layoutMap;
     (void)lexiconEntries;
     (void)dictSource;
     (void)noSwitch;
+    (void)onlyMismatch;
     (void)jsonMode;
     std::cerr << "--auto-umbriel is only supported on Linux\n";
     return EXIT_FAILURE;
@@ -489,6 +499,7 @@ namespace {
 
     std::mutex fsmMutex;
     std::atomic<bool> isInjecting{false};
+    std::atomic<std::uint32_t> droppedDuringInject{0};
     std::uint64_t tick = 0;
 
     UmbrielAdapter umbriel;
@@ -528,6 +539,7 @@ namespace {
     capture.onKeyStroke([&](const KeyStrokeEvent &ev) {
       // Ignore synthetic events emitted by wtype during correction/undo.
       if (isInjecting.load()) {
+        droppedDuringInject.fetch_add(1);
         return;
       }
 
@@ -568,15 +580,28 @@ namespace {
       if (noSwitch) {
         d.targetLayout = d.activeLayout;
       }
+      if (onlyMismatch && d.plannedEdit.has_value() && !isPhysicalMismatchDecision(d)) {
+        d.plannedEdit.reset();
+      }
 
       const bool shouldApply = d.guardVerdict == GuardVerdict::Allow && d.confidence >= 0.90 &&
                                (d.plannedEdit.has_value() || d.targetLayout != d.activeLayout);
 
       if (shouldApply) {
+        droppedDuringInject.store(0);
+        const auto start = std::chrono::steady_clock::now();
         const auto outcome = corrector.applyDecision(fsm, d, injector, umbriel);
+        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now() - start)
+                                   .count();
+        const auto dropped = droppedDuringInject.load();
+        const std::string appNameCur = fsm.focus().appId.empty() ? "<none>" : fsm.focus().appId;
         if (jsonMode) {
           nlohmann::json j = d;
           j["apply_status"] = static_cast<int>(outcome.status);
+          j["app"] = appNameCur;
+          j["apply_ms"] = elapsedMs;
+          j["dropped_keys"] = dropped;
           std::cout << j.dump() << std::endl;
         } else if (outcome.status == CorrectionStatus::Applied) {
           std::cout << "[applied] \"" << d.token << "\"";
@@ -586,12 +611,17 @@ namespace {
           if (d.targetLayout != d.activeLayout) {
             std::cout << " layout=" << d.activeLayout << "->" << d.targetLayout;
           }
+          std::cout << " app=" << appNameCur << " ms=" << elapsedMs;
+          if (dropped > 0) {
+            std::cout << " [WARN: dropped_keys=" << dropped << "]";
+          }
           std::cout << " (Alt+Backspace = Undo)" << std::endl;
         } else if (outcome.status == CorrectionStatus::AbortedRace) {
-          std::cout << "[aborted-race] \"" << d.token << "\"" << std::endl;
+          std::cout << "[aborted-race] \"" << d.token << "\" app=" << appNameCur
+                    << " ms=" << elapsedMs << std::endl;
         } else if (outcome.status == CorrectionStatus::LayoutSwitchFailed) {
           std::cout << "[layout-switch-failed] \"" << d.token << "\" target=" << d.targetLayout
-                    << std::endl;
+                    << " app=" << appNameCur << " ms=" << elapsedMs << std::endl;
         }
       } else if (jsonMode) {
         std::cout << nlohmann::json(d).dump() << std::endl;
@@ -784,12 +814,14 @@ namespace {
   }
 
   int runAutoWindows(autolayout::core::CoreFsm &fsm, std::size_t lexiconEntries,
-                     const std::string &dictSource, bool noSwitch, bool jsonMode, bool enableTray) {
+                     const std::string &dictSource, bool noSwitch, bool onlyMismatch, bool jsonMode,
+                     bool enableTray) {
 #if !defined(_WIN32)
     (void)fsm;
     (void)lexiconEntries;
     (void)dictSource;
     (void)noSwitch;
+    (void)onlyMismatch;
     (void)jsonMode;
     (void)enableTray;
     std::cerr << "--auto-windows is only supported on Windows\n";
@@ -876,6 +908,9 @@ namespace {
       DecisionEvent d = *step.decision;
       if (noSwitch) {
         d.targetLayout = d.activeLayout;
+      }
+      if (onlyMismatch && d.plannedEdit.has_value() && !isPhysicalMismatchDecision(d)) {
+        d.plannedEdit.reset();
       }
 
       const bool shouldApply = d.guardVerdict == GuardVerdict::Allow && d.confidence >= 0.90 &&
@@ -977,6 +1012,9 @@ int main(int argc, char **argv) {
                           "Live Phase 2 Auto Mode on Umbriel/Wayland (wtype + ReverseCorrector)");
     options.add_options()("no-switch",
                           "Disable automatic layout switching in --auto-umbriel / --auto-windows");
+    options.add_options()(
+        "only-mismatch",
+        "Only rewrite physical layout mismatches (skip plain ASCII diacritics on cze)");
     options.add_options()("shadow-windows",
                           "Live read-only Shadow Mode on Windows (WH_KEYBOARD_LL hook)");
     options.add_options()("auto-windows",
@@ -998,6 +1036,7 @@ int main(int argc, char **argv) {
     const bool autoWindows = result.contains("auto-windows");
     const bool enableTray = result.contains("tray");
     const bool noSwitch = result.contains("no-switch");
+    const bool onlyMismatch = result.contains("only-mismatch");
     const bool jsonMode = result.contains("json");
 #else
     const bool showHelp = result.count("help") > 0;
@@ -1011,6 +1050,7 @@ int main(int argc, char **argv) {
     const bool autoWindows = result.count("auto-windows") > 0;
     const bool enableTray = result.count("tray") > 0;
     const bool noSwitch = result.count("no-switch") > 0;
+    const bool onlyMismatch = result.count("only-mismatch") > 0;
     const bool jsonMode = result.count("json") > 0;
 #endif
 
@@ -1063,8 +1103,8 @@ int main(int argc, char **argv) {
       }
 
       if (autoWindows) {
-        return runAutoWindows(fsm, loaded.lexiconEntries, loaded.dictSource, noSwitch, jsonMode,
-                              enableTray);
+        return runAutoWindows(fsm, loaded.lexiconEntries, loaded.dictSource, noSwitch, onlyMismatch,
+                              jsonMode, enableTray);
       }
       if (shadowWindows) {
         return runShadowWindows(fsm, loaded.lexiconEntries, loaded.dictSource, jsonMode,
@@ -1072,7 +1112,7 @@ int main(int argc, char **argv) {
       }
       if (autoUmbriel) {
         return runAutoUmbriel(fsm, layoutMap, loaded.lexiconEntries, loaded.dictSource, noSwitch,
-                              jsonMode);
+                              onlyMismatch, jsonMode);
       }
       if (shadowUmbriel) {
         return runShadowUmbriel(fsm, layoutMap, loaded.lexiconEntries, loaded.dictSource, jsonMode);

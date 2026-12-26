@@ -55,7 +55,8 @@ namespace autolayout::adapters {
         lower.find("qemu") != std::string::npos ||
         lower.find("looking-glass") != std::string::npos ||
         lower.find("remmina") != std::string::npos || lower.find("freerdp") != std::string::npos ||
-        lower.find("rustdesk") != std::string::npos || lower.find("anydesk") != std::string::npos ||
+        lower.find("rdp") != std::string::npos || lower.find("rustdesk") != std::string::npos ||
+        lower.find("anydesk") != std::string::npos ||
         lower.find("vncviewer") != std::string::npos ||
         lower.find("moonlight") != std::string::npos ||
         lower.find("virtualbox") != std::string::npos ||
