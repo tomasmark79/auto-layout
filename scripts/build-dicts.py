@@ -55,6 +55,12 @@ def is_valid_cz_word(word: str) -> bool:
     return word.isalpha() and word.islower()
 
 
+def is_title_cased_cz_word(word: str) -> bool:
+    if len(word) < 2 or len(word) > 22:
+        return False
+    return word.isalpha() and word[0].isupper() and word[1:].islower()
+
+
 def is_valid_en_word(word: str) -> bool:
     if len(word) < 3 or len(word) > 22:
         return False
@@ -81,32 +87,42 @@ def main() -> int:
     # --- Czech ---
     cs_words = run_unmunch(args.unmunch, args.cs_dic, args.cs_aff, cs_enc)
     groups: dict[str, set[str]] = defaultdict(set)
+    proper_noun_forms: dict[str, set[str]] = defaultdict(set)
     cz_diacritic_words: set[str] = set()
     cz_plain_words: set[str] = set()
 
     for raw in cs_words:
         word = raw.strip()
-        if not is_valid_cz_word(word):
-            continue
-        ascii_form = word.translate(CZ_STRIP_MAP)
-        if not ascii_form.isascii():
-            continue
-        groups[ascii_form].add(word)
-        if word != ascii_form:
-            cz_diacritic_words.add(word)
-        else:
-            cz_plain_words.add(word)
+        if is_valid_cz_word(word):
+            ascii_form = word.translate(CZ_STRIP_MAP)
+            if not ascii_form.isascii():
+                continue
+            groups[ascii_form].add(word)
+            if word != ascii_form:
+                cz_diacritic_words.add(word)
+            else:
+                cz_plain_words.add(word)
+        elif is_title_cased_cz_word(word):
+            # Track title-cased proper nouns strictly to suppress colliding lowercase
+            # forced diacritics (e.g. "Praze" suppressing "praze" -> "praže"), without
+            # introducing foreign names (e.g. "Irene", "Sherlock") into CZ lexicons.
+            lower = word.lower()
+            ascii_form = lower.translate(CZ_STRIP_MAP)
+            if ascii_form.isascii():
+                proper_noun_forms[ascii_form].add(lower)
 
     cz_ascii_to_diac: list[tuple[str, str]] = []
     cz_ambiguous_ascii: list[str] = []
     for ascii_form, forms in groups.items():
-        if ascii_form in forms:
-            # Plain ASCII form exists in Czech dictionary; avoid ambiguous forced diacritics.
+        all_forms = forms | proper_noun_forms.get(ascii_form, set())
+        if ascii_form in all_forms:
+            # Plain ASCII form exists in Czech dictionary (including proper nouns);
+            # avoid ambiguous forced diacritics.
             continue
-        if len(forms) == 1:
+        if len(all_forms) == 1:
             diac = next(iter(forms))
             cz_ascii_to_diac.append((ascii_form, diac))
-        elif len(forms) > 1:
+        elif len(all_forms) > 1:
             cz_ambiguous_ascii.append(ascii_form)
 
     # Sort strictly by UTF-8 byte order to match C++ std::string_view::operator<.

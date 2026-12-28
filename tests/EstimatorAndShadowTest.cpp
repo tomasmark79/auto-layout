@@ -427,6 +427,16 @@ TEST(EstimatorAndShadowTest, FullHunspellDictionaryCoverage) {
   ASSERT_TRUE(mamInCz.plannedEdit.has_value());
   EXPECT_EQ(*mamInCz.plannedEdit, "mám");
 
+  // Proper nouns must not be rewritten to unrelated lowercase verb/dialect forms.
+  const auto praze = est.evaluate("Praze", {"v"}, "cze", Language::Cz);
+  EXPECT_FALSE(praze.plannedEdit.has_value());
+  EXPECT_FALSE(praze.shouldSwitchLayout);
+  EXPECT_NE(praze.detectedLang, Language::En);
+
+  const auto cesko = est.evaluate("Cesko", {}, "cze", Language::Cz);
+  EXPECT_TRUE(!cesko.plannedEdit.has_value() || *cesko.plannedEdit != "Čéško");
+  EXPECT_FALSE(cesko.shouldSwitchLayout);
+
   // Pure English sentence stays free of false switches.
   DaemonConfig cfg;
   cfg.mode = OperationMode::Shadow;
