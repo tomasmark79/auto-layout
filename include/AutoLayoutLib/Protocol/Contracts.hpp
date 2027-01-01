@@ -96,6 +96,7 @@ namespace autolayout::protocol {
   struct DaemonConfig {
     OperationMode mode{OperationMode::Shadow};
     bool offlineOnly{true};
+    bool layoutOnly{true};
     std::string enLayout{"us"};
     std::string czLayoutProfile{"czenglish"};
     std::uint32_t pauseDefaultMinutes{10};

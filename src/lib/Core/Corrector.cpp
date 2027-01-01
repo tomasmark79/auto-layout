@@ -36,8 +36,9 @@ namespace autolayout::core {
       return outcome;
     }
 
+    const bool allowEdit = !fsm.config().layoutOnly;
     const bool needsEdit =
-        decision.plannedEdit.has_value() && *decision.plannedEdit != decision.token;
+        allowEdit && decision.plannedEdit.has_value() && *decision.plannedEdit != decision.token;
     const bool needsSwitch =
         !decision.targetLayout.empty() && decision.targetLayout != decision.activeLayout;
 

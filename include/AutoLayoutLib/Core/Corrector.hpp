@@ -25,7 +25,8 @@ namespace autolayout::core {
   };
 
   /// Executes Phase 2 corrections in strict safe order:
-  ///   1) atomically replace token + delimiter (abort on race),
+  ///   1) atomically replace token + delimiter (abort on race; skipped when
+  ///      fsm.config().layoutOnly is true),
   ///   2) only then switch active keyboard layout,
   ///   3) arm single-step UndoWindow.
   class ReverseCorrector {

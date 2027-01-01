@@ -466,6 +466,12 @@ namespace {
 #endif
   }
 
+  enum class TextEditsMode {
+    Disabled,
+    OnlyMismatch,
+    All,
+  };
+
   bool isPhysicalMismatchDecision(const autolayout::protocol::DecisionEvent &d) {
     for (const auto &reason : d.reasonFeatures) {
       if (reason == "czenglish_us_remap" || reason == "cze_numeric_mismatch") {
@@ -477,14 +483,14 @@ namespace {
 
   int runAutoUmbriel(autolayout::core::CoreFsm &fsm, const autolayout::core::LayoutMap &layoutMap,
                      std::size_t lexiconEntries, const std::string &dictSource, bool noSwitch,
-                     bool onlyMismatch, bool jsonMode) {
+                     TextEditsMode textEditsMode, bool jsonMode) {
 #if !defined(__linux__)
     (void)fsm;
     (void)layoutMap;
     (void)lexiconEntries;
     (void)dictSource;
     (void)noSwitch;
-    (void)onlyMismatch;
+    (void)textEditsMode;
     (void)jsonMode;
     std::cerr << "--auto-umbriel is only supported on Linux\n";
     return EXIT_FAILURE;
@@ -580,7 +586,10 @@ namespace {
       if (noSwitch) {
         d.targetLayout = d.activeLayout;
       }
-      if (onlyMismatch && d.plannedEdit.has_value() && !isPhysicalMismatchDecision(d)) {
+      if (textEditsMode == TextEditsMode::Disabled) {
+        d.plannedEdit.reset();
+      } else if (textEditsMode == TextEditsMode::OnlyMismatch && d.plannedEdit.has_value() &&
+                 !isPhysicalMismatchDecision(d)) {
         d.plannedEdit.reset();
       }
 
@@ -632,6 +641,12 @@ namespace {
         << "AutoLayout live Phase 2 AUTO Mode (Umbriel/Wayland)\n"
         << "Lexicon loaded: " << lexiconEntries << " entries (source: " << dictSource << ")\n"
         << "Layout switching: " << (noSwitch ? "DISABLED (--no-switch)" : "ENABLED (us <-> cze)")
+        << "\n"
+        << "Text correction: "
+        << (textEditsMode == TextEditsMode::Disabled
+                ? "DISABLED (layout-only default)"
+                : (textEditsMode == TextEditsMode::OnlyMismatch ? "ENABLED (--only-mismatch)"
+                                                                : "ENABLED (--enable-text-edits)"))
         << "\n"
         << "Shortcuts: Alt+Backspace = 1-step Undo | Ctrl+Alt+P = Kill-switch | Ctrl+C = Quit\n"
         << std::flush;
@@ -814,14 +829,14 @@ namespace {
   }
 
   int runAutoWindows(autolayout::core::CoreFsm &fsm, std::size_t lexiconEntries,
-                     const std::string &dictSource, bool noSwitch, bool onlyMismatch, bool jsonMode,
-                     bool enableTray) {
+                     const std::string &dictSource, bool noSwitch, TextEditsMode textEditsMode,
+                     bool jsonMode, bool enableTray) {
 #if !defined(_WIN32)
     (void)fsm;
     (void)lexiconEntries;
     (void)dictSource;
     (void)noSwitch;
-    (void)onlyMismatch;
+    (void)textEditsMode;
     (void)jsonMode;
     (void)enableTray;
     std::cerr << "--auto-windows is only supported on Windows\n";
@@ -909,7 +924,10 @@ namespace {
       if (noSwitch) {
         d.targetLayout = d.activeLayout;
       }
-      if (onlyMismatch && d.plannedEdit.has_value() && !isPhysicalMismatchDecision(d)) {
+      if (textEditsMode == TextEditsMode::Disabled) {
+        d.plannedEdit.reset();
+      } else if (textEditsMode == TextEditsMode::OnlyMismatch && d.plannedEdit.has_value() &&
+                 !isPhysicalMismatchDecision(d)) {
         d.plannedEdit.reset();
       }
 
@@ -946,6 +964,12 @@ namespace {
         << "AutoLayout live Phase 2 AUTO Mode (Windows)\n"
         << "Lexicon loaded: " << lexiconEntries << " entries (source: " << dictSource << ")\n"
         << "Layout switching: " << (noSwitch ? "DISABLED (--no-switch)" : "ENABLED (us <-> cze)")
+        << "\n"
+        << "Text correction: "
+        << (textEditsMode == TextEditsMode::Disabled
+                ? "DISABLED (layout-only default)"
+                : (textEditsMode == TextEditsMode::OnlyMismatch ? "ENABLED (--only-mismatch)"
+                                                                : "ENABLED (--enable-text-edits)"))
         << "\n"
         << "Czech target: first Czech keyboard in order"
         << (layoutBackend.czHkl().has_value() ? " (detected)" : " (NOT FOUND)")
@@ -1008,17 +1032,25 @@ int main(int argc, char **argv) {
                           cxxopts::value<std::string>()->default_value("us"));
     options.add_options()("shadow-umbriel",
                           "Live read-only Shadow Mode attached to Umbriel + evdev keyboards");
-    options.add_options()("auto-umbriel",
-                          "Live Phase 2 Auto Mode on Umbriel/Wayland (wtype + ReverseCorrector)");
+    options.add_options()(
+        "auto-umbriel",
+        "Live Auto Mode on Umbriel/Wayland (layout-only by default; pass --enable-text-edits or "
+        "--only-mismatch to rewrite text)");
     options.add_options()("no-switch",
                           "Disable automatic layout switching in --auto-umbriel / --auto-windows");
     options.add_options()(
+        "enable-text-edits",
+        "Enable text rewriting/diacritics correction in --auto-umbriel / --auto-windows (disabled "
+        "by default; layout-only)");
+    options.add_options()(
         "only-mismatch",
-        "Only rewrite physical layout mismatches (skip plain ASCII diacritics on cze)");
+        "Enable text rewriting only for physical layout mismatches (skip plain ASCII diacritics)");
     options.add_options()("shadow-windows",
                           "Live read-only Shadow Mode on Windows (WH_KEYBOARD_LL hook)");
-    options.add_options()("auto-windows",
-                          "Live Phase 2 Auto Mode on Windows (SendInput + ReverseCorrector)");
+    options.add_options()(
+        "auto-windows",
+        "Live Auto Mode on Windows (layout-only by default; pass --enable-text-edits or "
+        "--only-mismatch to rewrite text)");
     options.add_options()("tray", "Hide console window and run with a Windows system tray icon");
     options.add_options()("json",
                           "Emit decision events as JSON lines (for live shadow/auto modes)");
@@ -1036,6 +1068,7 @@ int main(int argc, char **argv) {
     const bool autoWindows = result.contains("auto-windows");
     const bool enableTray = result.contains("tray");
     const bool noSwitch = result.contains("no-switch");
+    const bool enableTextEdits = result.contains("enable-text-edits");
     const bool onlyMismatch = result.contains("only-mismatch");
     const bool jsonMode = result.contains("json");
 #else
@@ -1050,9 +1083,14 @@ int main(int argc, char **argv) {
     const bool autoWindows = result.count("auto-windows") > 0;
     const bool enableTray = result.count("tray") > 0;
     const bool noSwitch = result.count("no-switch") > 0;
+    const bool enableTextEdits = result.count("enable-text-edits") > 0;
     const bool onlyMismatch = result.count("only-mismatch") > 0;
     const bool jsonMode = result.count("json") > 0;
 #endif
+
+    const TextEditsMode textEditsMode =
+        onlyMismatch ? TextEditsMode::OnlyMismatch
+                     : (enableTextEdits ? TextEditsMode::All : TextEditsMode::Disabled);
 
     if (showHelp) {
       std::cout << options.help() << '\n';
@@ -1065,6 +1103,7 @@ int main(int argc, char **argv) {
       cfg.mode = (autoUmbriel || autoWindows) ? protocol::OperationMode::Auto
                                               : protocol::OperationMode::Shadow;
       cfg.offlineOnly = true;
+      cfg.layoutOnly = (textEditsMode == TextEditsMode::Disabled);
       cfg.enLayout = "us";
       cfg.czLayoutProfile = "czenglish";
       cfg.persistentBlockedApps = {"org.keepassxc.KeePassXC", "bitwarden", "1password"};
@@ -1103,8 +1142,8 @@ int main(int argc, char **argv) {
       }
 
       if (autoWindows) {
-        return runAutoWindows(fsm, loaded.lexiconEntries, loaded.dictSource, noSwitch, onlyMismatch,
-                              jsonMode, enableTray);
+        return runAutoWindows(fsm, loaded.lexiconEntries, loaded.dictSource, noSwitch,
+                              textEditsMode, jsonMode, enableTray);
       }
       if (shadowWindows) {
         return runShadowWindows(fsm, loaded.lexiconEntries, loaded.dictSource, jsonMode,
@@ -1112,7 +1151,7 @@ int main(int argc, char **argv) {
       }
       if (autoUmbriel) {
         return runAutoUmbriel(fsm, layoutMap, loaded.lexiconEntries, loaded.dictSource, noSwitch,
-                              onlyMismatch, jsonMode);
+                              textEditsMode, jsonMode);
       }
       if (shadowUmbriel) {
         return runShadowUmbriel(fsm, layoutMap, loaded.lexiconEntries, loaded.dictSource, jsonMode);

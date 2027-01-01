@@ -85,12 +85,23 @@ TEST(ProtocolContractsTest, LoadsDefaultAssets) {
   const auto cfg = cfgJson.get<DaemonConfig>();
   EXPECT_EQ(cfg.mode, OperationMode::Shadow);
   EXPECT_TRUE(cfg.offlineOnly);
+  EXPECT_TRUE(cfg.layoutOnly);
   EXPECT_EQ(cfg.enLayout, "us");
   EXPECT_EQ(cfg.czLayoutProfile, "czenglish");
   EXPECT_FALSE(cfg.externalProviderEnabled);
   EXPECT_EQ(cfg.pauseDefaultMinutes, 10U);
   EXPECT_EQ(cfg.maxEgressContextWords, 6U);
   EXPECT_FALSE(cfg.persistentBlockedApps.empty());
+
+  DaemonConfig textEditsCfg = cfg;
+  textEditsCfg.layoutOnly = false;
+  const nlohmann::json roundTripJson = textEditsCfg;
+  EXPECT_FALSE(roundTripJson.at("layout_only").get<bool>());
+  EXPECT_FALSE(roundTripJson.get<DaemonConfig>().layoutOnly);
+
+  nlohmann::json missingFieldJson = cfgJson;
+  missingFieldJson.erase("layout_only");
+  EXPECT_TRUE(missingFieldJson.get<DaemonConfig>().layoutOnly);
 
   const auto layoutJson = readJsonAsset("assets/layouts/czenglish.json");
   const auto profile = layoutJson.get<LayoutProfile>();

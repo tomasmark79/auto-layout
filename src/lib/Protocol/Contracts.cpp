@@ -239,6 +239,7 @@ namespace autolayout::protocol {
     j = nlohmann::json{
         {"mode", v.mode},
         {"offline_only", v.offlineOnly},
+        {"layout_only", v.layoutOnly},
         {"en_layout", v.enLayout},
         {"cz_layout_profile", v.czLayoutProfile},
         {"pause_default_minutes", v.pauseDefaultMinutes},
@@ -252,6 +253,7 @@ namespace autolayout::protocol {
   void from_json(const nlohmann::json &j, DaemonConfig &v) {
     v.mode = j.value("mode", OperationMode::Shadow);
     v.offlineOnly = j.value("offline_only", true);
+    v.layoutOnly = j.value("layout_only", true);
     v.enLayout = j.value("en_layout", "us");
     v.czLayoutProfile = j.value("cz_layout_profile", "czenglish");
     v.pauseDefaultMinutes = j.value("pause_default_minutes", std::uint32_t{10});

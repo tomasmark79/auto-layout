@@ -66,6 +66,7 @@ TEST(CorrectorTest, StrictOrderingRewriteBeforeLayoutSwitch) {
 
   DaemonConfig cfg;
   cfg.mode = OperationMode::Auto;
+  cfg.layoutOnly = false;
   CoreFsm fsm(cfg);
   ReverseCorrector corrector;
 
@@ -94,6 +95,7 @@ TEST(CorrectorTest, RaceAbortPreventsLayoutSwitch) {
 
   DaemonConfig cfg;
   cfg.mode = OperationMode::Auto;
+  cfg.layoutOnly = false;
   CoreFsm fsm(cfg);
   ReverseCorrector corrector;
 
@@ -145,6 +147,7 @@ TEST(CorrectorTest, OneStepUndoRestoresTokenAndLayoutAndSuppressesRepeat) {
 
   DaemonConfig cfg;
   cfg.mode = OperationMode::Auto;
+  cfg.layoutOnly = false;
   CoreFsm fsm(cfg);
   ReverseCorrector corrector;
 
@@ -166,6 +169,65 @@ TEST(CorrectorTest, OneStepUndoRestoresTokenAndLayoutAndSuppressesRepeat) {
   EXPECT_EQ(log[1], "switch:us");
   EXPECT_EQ(layout.currentLayout(), "us");
   EXPECT_TRUE(fsm.buffer().isSuppressed("prosim"));
+}
+
+TEST(CorrectorTest, LayoutOnlyDefaultSwitchesLayoutWithoutTextRewrite) {
+  std::vector<std::string> log;
+  MockInjector injector(log, true);
+  MockLayoutBackend layout(log, "us");
+
+  DaemonConfig cfg;
+  cfg.mode = OperationMode::Auto;
+  ASSERT_TRUE(cfg.layoutOnly);
+  CoreFsm fsm(cfg);
+  ReverseCorrector corrector;
+
+  DecisionEvent d;
+  d.mode = OperationMode::Auto;
+  d.guardVerdict = GuardVerdict::Allow;
+  d.token = "prosim";
+  d.delimiter = " ";
+  d.plannedEdit = "prosím";
+  d.activeLayout = "us";
+  d.targetLayout = "cze";
+
+  const auto outcome = corrector.applyDecision(fsm, d, injector, layout);
+  EXPECT_EQ(outcome.status, CorrectionStatus::Applied);
+  ASSERT_EQ(log.size(), 1U);
+  EXPECT_EQ(log[0], "switch:cze");
+  EXPECT_EQ(fsm.state(), FsmState::UndoWindow);
+
+  log.clear();
+  EXPECT_TRUE(corrector.applyUndo(fsm, injector, layout, 10));
+  ASSERT_EQ(log.size(), 1U);
+  EXPECT_EQ(log[0], "switch:us");
+  EXPECT_EQ(layout.currentLayout(), "us");
+  EXPECT_TRUE(fsm.buffer().isSuppressed("prosim"));
+}
+
+TEST(CorrectorTest, LayoutOnlyDefaultReturnsNoOpWhenOnlyTextEditPlanned) {
+  std::vector<std::string> log;
+  MockInjector injector(log, true);
+  MockLayoutBackend layout(log, "cze");
+
+  DaemonConfig cfg;
+  cfg.mode = OperationMode::Auto;
+  ASSERT_TRUE(cfg.layoutOnly);
+  CoreFsm fsm(cfg);
+  ReverseCorrector corrector;
+
+  DecisionEvent d;
+  d.mode = OperationMode::Auto;
+  d.guardVerdict = GuardVerdict::Allow;
+  d.token = "prosim";
+  d.delimiter = " ";
+  d.plannedEdit = "prosím";
+  d.activeLayout = "cze";
+  d.targetLayout = "cze";
+
+  const auto outcome = corrector.applyDecision(fsm, d, injector, layout);
+  EXPECT_EQ(outcome.status, CorrectionStatus::NoOp);
+  EXPECT_TRUE(log.empty());
 }
 
 TEST(CorrectorTest, UmbrielEventParser) {
