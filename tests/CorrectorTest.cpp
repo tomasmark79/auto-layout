@@ -66,7 +66,7 @@ TEST(CorrectorTest, StrictOrderingRewriteBeforeLayoutSwitch) {
 
   DaemonConfig cfg;
   cfg.mode = OperationMode::Auto;
-  cfg.layoutOnly = false;
+  cfg.textCorrection = TextCorrectionMode::Full;
   CoreFsm fsm(cfg);
   ReverseCorrector corrector;
 
@@ -95,7 +95,7 @@ TEST(CorrectorTest, RaceAbortPreventsLayoutSwitch) {
 
   DaemonConfig cfg;
   cfg.mode = OperationMode::Auto;
-  cfg.layoutOnly = false;
+  cfg.textCorrection = TextCorrectionMode::Full;
   CoreFsm fsm(cfg);
   ReverseCorrector corrector;
 
@@ -147,7 +147,7 @@ TEST(CorrectorTest, OneStepUndoRestoresTokenAndLayoutAndSuppressesRepeat) {
 
   DaemonConfig cfg;
   cfg.mode = OperationMode::Auto;
-  cfg.layoutOnly = false;
+  cfg.textCorrection = TextCorrectionMode::Full;
   CoreFsm fsm(cfg);
   ReverseCorrector corrector;
 
@@ -171,14 +171,51 @@ TEST(CorrectorTest, OneStepUndoRestoresTokenAndLayoutAndSuppressesRepeat) {
   EXPECT_TRUE(fsm.buffer().isSuppressed("prosim"));
 }
 
-TEST(CorrectorTest, LayoutOnlyDefaultSwitchesLayoutWithoutTextRewrite) {
+TEST(CorrectorTest, MismatchOnlyDefaultRewritesPhysicalMismatchAndSwitchesLayout) {
   std::vector<std::string> log;
   MockInjector injector(log, true);
   MockLayoutBackend layout(log, "us");
 
   DaemonConfig cfg;
   cfg.mode = OperationMode::Auto;
-  ASSERT_TRUE(cfg.layoutOnly);
+  ASSERT_EQ(cfg.textCorrection, TextCorrectionMode::MismatchOnly);
+  CoreFsm fsm(cfg);
+  ReverseCorrector corrector;
+
+  DecisionEvent d;
+  d.mode = OperationMode::Auto;
+  d.guardVerdict = GuardVerdict::Allow;
+  d.token = "d2kuji";
+  d.delimiter = " ";
+  d.plannedEdit = "děkuji";
+  d.activeLayout = "us";
+  d.targetLayout = "cze";
+  d.reasonFeatures = {"czenglish_us_remap", "cz_diacritics_lexicon"};
+
+  const auto outcome = corrector.applyDecision(fsm, d, injector, layout);
+  EXPECT_EQ(outcome.status, CorrectionStatus::Applied);
+  ASSERT_EQ(log.size(), 2U);
+  EXPECT_EQ(log[0], "replace:7:děkuji ");
+  EXPECT_EQ(log[1], "switch:cze");
+  EXPECT_EQ(fsm.state(), FsmState::UndoWindow);
+
+  log.clear();
+  EXPECT_TRUE(corrector.applyUndo(fsm, injector, layout, 10));
+  ASSERT_EQ(log.size(), 2U);
+  EXPECT_EQ(log[0], "replace:7:d2kuji ");
+  EXPECT_EQ(log[1], "switch:us");
+  EXPECT_EQ(layout.currentLayout(), "us");
+  EXPECT_TRUE(fsm.buffer().isSuppressed("d2kuji"));
+}
+
+TEST(CorrectorTest, MismatchOnlyDefaultSkipsPlainAsciiEditButSwitchesLayout) {
+  std::vector<std::string> log;
+  MockInjector injector(log, true);
+  MockLayoutBackend layout(log, "us");
+
+  DaemonConfig cfg;
+  cfg.mode = OperationMode::Auto;
+  ASSERT_EQ(cfg.textCorrection, TextCorrectionMode::MismatchOnly);
   CoreFsm fsm(cfg);
   ReverseCorrector corrector;
 
@@ -190,29 +227,23 @@ TEST(CorrectorTest, LayoutOnlyDefaultSwitchesLayoutWithoutTextRewrite) {
   d.plannedEdit = "prosím";
   d.activeLayout = "us";
   d.targetLayout = "cze";
+  d.reasonFeatures = {"cz_diacritics_lexicon"};
 
   const auto outcome = corrector.applyDecision(fsm, d, injector, layout);
   EXPECT_EQ(outcome.status, CorrectionStatus::Applied);
   ASSERT_EQ(log.size(), 1U);
   EXPECT_EQ(log[0], "switch:cze");
   EXPECT_EQ(fsm.state(), FsmState::UndoWindow);
-
-  log.clear();
-  EXPECT_TRUE(corrector.applyUndo(fsm, injector, layout, 10));
-  ASSERT_EQ(log.size(), 1U);
-  EXPECT_EQ(log[0], "switch:us");
-  EXPECT_EQ(layout.currentLayout(), "us");
-  EXPECT_TRUE(fsm.buffer().isSuppressed("prosim"));
 }
 
-TEST(CorrectorTest, LayoutOnlyDefaultReturnsNoOpWhenOnlyTextEditPlanned) {
+TEST(CorrectorTest, MismatchOnlyDefaultReturnsNoOpForPlainAsciiOnSameLayout) {
   std::vector<std::string> log;
   MockInjector injector(log, true);
   MockLayoutBackend layout(log, "cze");
 
   DaemonConfig cfg;
   cfg.mode = OperationMode::Auto;
-  ASSERT_TRUE(cfg.layoutOnly);
+  ASSERT_EQ(cfg.textCorrection, TextCorrectionMode::MismatchOnly);
   CoreFsm fsm(cfg);
   ReverseCorrector corrector;
 
@@ -224,10 +255,39 @@ TEST(CorrectorTest, LayoutOnlyDefaultReturnsNoOpWhenOnlyTextEditPlanned) {
   d.plannedEdit = "prosím";
   d.activeLayout = "cze";
   d.targetLayout = "cze";
+  d.reasonFeatures = {"cz_diacritics_lexicon"};
 
   const auto outcome = corrector.applyDecision(fsm, d, injector, layout);
   EXPECT_EQ(outcome.status, CorrectionStatus::NoOp);
   EXPECT_TRUE(log.empty());
+}
+
+TEST(CorrectorTest, LayoutOnlyModeSkipsEvenPhysicalMismatchAndSwitchesLayout) {
+  std::vector<std::string> log;
+  MockInjector injector(log, true);
+  MockLayoutBackend layout(log, "us");
+
+  DaemonConfig cfg;
+  cfg.mode = OperationMode::Auto;
+  cfg.textCorrection = TextCorrectionMode::Off;
+  CoreFsm fsm(cfg);
+  ReverseCorrector corrector;
+
+  DecisionEvent d;
+  d.mode = OperationMode::Auto;
+  d.guardVerdict = GuardVerdict::Allow;
+  d.token = "d2kuji";
+  d.delimiter = " ";
+  d.plannedEdit = "děkuji";
+  d.activeLayout = "us";
+  d.targetLayout = "cze";
+  d.reasonFeatures = {"czenglish_us_remap", "cz_diacritics_lexicon"};
+
+  const auto outcome = corrector.applyDecision(fsm, d, injector, layout);
+  EXPECT_EQ(outcome.status, CorrectionStatus::Applied);
+  ASSERT_EQ(log.size(), 1U);
+  EXPECT_EQ(log[0], "switch:cze");
+  EXPECT_EQ(fsm.state(), FsmState::UndoWindow);
 }
 
 TEST(CorrectorTest, UmbrielEventParser) {

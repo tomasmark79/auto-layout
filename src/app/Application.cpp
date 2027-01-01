@@ -466,31 +466,16 @@ namespace {
 #endif
   }
 
-  enum class TextEditsMode {
-    Disabled,
-    OnlyMismatch,
-    All,
-  };
-
-  bool isPhysicalMismatchDecision(const autolayout::protocol::DecisionEvent &d) {
-    for (const auto &reason : d.reasonFeatures) {
-      if (reason == "czenglish_us_remap" || reason == "cze_numeric_mismatch") {
-        return true;
-      }
-    }
-    return false;
-  }
-
   int runAutoUmbriel(autolayout::core::CoreFsm &fsm, const autolayout::core::LayoutMap &layoutMap,
                      std::size_t lexiconEntries, const std::string &dictSource, bool noSwitch,
-                     TextEditsMode textEditsMode, bool jsonMode) {
+                     autolayout::protocol::TextCorrectionMode textCorrection, bool jsonMode) {
 #if !defined(__linux__)
     (void)fsm;
     (void)layoutMap;
     (void)lexiconEntries;
     (void)dictSource;
     (void)noSwitch;
-    (void)textEditsMode;
+    (void)textCorrection;
     (void)jsonMode;
     std::cerr << "--auto-umbriel is only supported on Linux\n";
     return EXIT_FAILURE;
@@ -586,15 +571,20 @@ namespace {
       if (noSwitch) {
         d.targetLayout = d.activeLayout;
       }
-      if (textEditsMode == TextEditsMode::Disabled) {
+      if (textCorrection == TextCorrectionMode::Off) {
         d.plannedEdit.reset();
-      } else if (textEditsMode == TextEditsMode::OnlyMismatch && d.plannedEdit.has_value() &&
-                 !isPhysicalMismatchDecision(d)) {
+      } else if (textCorrection == TextCorrectionMode::MismatchOnly && d.plannedEdit.has_value() &&
+                 !ReverseCorrector::isPhysicalMismatchDecision(d)) {
         d.plannedEdit.reset();
       }
 
-      const bool shouldApply = d.guardVerdict == GuardVerdict::Allow && d.confidence >= 0.90 &&
-                               (d.plannedEdit.has_value() || d.targetLayout != d.activeLayout);
+      const bool canApplyEdit = d.plannedEdit.has_value() && d.confidence >= 0.90;
+      const bool canApplySwitch = d.targetLayout != d.activeLayout && d.confidence >= 0.85;
+      if (!canApplyEdit) {
+        d.plannedEdit.reset();
+      }
+      const bool shouldApply =
+          d.guardVerdict == GuardVerdict::Allow && (canApplyEdit || canApplySwitch);
 
       if (shouldApply) {
         droppedDuringInject.store(0);
@@ -643,10 +633,11 @@ namespace {
         << "Layout switching: " << (noSwitch ? "DISABLED (--no-switch)" : "ENABLED (us <-> cze)")
         << "\n"
         << "Text correction: "
-        << (textEditsMode == TextEditsMode::Disabled
-                ? "DISABLED (layout-only default)"
-                : (textEditsMode == TextEditsMode::OnlyMismatch ? "ENABLED (--only-mismatch)"
-                                                                : "ENABLED (--enable-text-edits)"))
+        << (textCorrection == TextCorrectionMode::Off
+                ? "DISABLED (--layout-only)"
+                : (textCorrection == TextCorrectionMode::MismatchOnly
+                       ? "MISMATCH-ONLY (default; physical layout typos only)"
+                       : "FULL (--enable-text-edits)"))
         << "\n"
         << "Shortcuts: Alt+Backspace = 1-step Undo | Ctrl+Alt+P = Kill-switch | Ctrl+C = Quit\n"
         << std::flush;
@@ -829,14 +820,15 @@ namespace {
   }
 
   int runAutoWindows(autolayout::core::CoreFsm &fsm, std::size_t lexiconEntries,
-                     const std::string &dictSource, bool noSwitch, TextEditsMode textEditsMode,
-                     bool jsonMode, bool enableTray) {
+                     const std::string &dictSource, bool noSwitch,
+                     autolayout::protocol::TextCorrectionMode textCorrection, bool jsonMode,
+                     bool enableTray) {
 #if !defined(_WIN32)
     (void)fsm;
     (void)lexiconEntries;
     (void)dictSource;
     (void)noSwitch;
-    (void)textEditsMode;
+    (void)textCorrection;
     (void)jsonMode;
     (void)enableTray;
     std::cerr << "--auto-windows is only supported on Windows\n";
@@ -924,15 +916,20 @@ namespace {
       if (noSwitch) {
         d.targetLayout = d.activeLayout;
       }
-      if (textEditsMode == TextEditsMode::Disabled) {
+      if (textCorrection == TextCorrectionMode::Off) {
         d.plannedEdit.reset();
-      } else if (textEditsMode == TextEditsMode::OnlyMismatch && d.plannedEdit.has_value() &&
-                 !isPhysicalMismatchDecision(d)) {
+      } else if (textCorrection == TextCorrectionMode::MismatchOnly && d.plannedEdit.has_value() &&
+                 !ReverseCorrector::isPhysicalMismatchDecision(d)) {
         d.plannedEdit.reset();
       }
 
-      const bool shouldApply = d.guardVerdict == GuardVerdict::Allow && d.confidence >= 0.90 &&
-                               (d.plannedEdit.has_value() || d.targetLayout != d.activeLayout);
+      const bool canApplyEdit = d.plannedEdit.has_value() && d.confidence >= 0.90;
+      const bool canApplySwitch = d.targetLayout != d.activeLayout && d.confidence >= 0.85;
+      if (!canApplyEdit) {
+        d.plannedEdit.reset();
+      }
+      const bool shouldApply =
+          d.guardVerdict == GuardVerdict::Allow && (canApplyEdit || canApplySwitch);
 
       if (shouldApply) {
         const auto outcome = corrector.applyDecision(fsm, d, injector, layoutBackend);
@@ -966,10 +963,11 @@ namespace {
         << "Layout switching: " << (noSwitch ? "DISABLED (--no-switch)" : "ENABLED (us <-> cze)")
         << "\n"
         << "Text correction: "
-        << (textEditsMode == TextEditsMode::Disabled
-                ? "DISABLED (layout-only default)"
-                : (textEditsMode == TextEditsMode::OnlyMismatch ? "ENABLED (--only-mismatch)"
-                                                                : "ENABLED (--enable-text-edits)"))
+        << (textCorrection == TextCorrectionMode::Off
+                ? "DISABLED (--layout-only)"
+                : (textCorrection == TextCorrectionMode::MismatchOnly
+                       ? "MISMATCH-ONLY (default; physical layout typos only)"
+                       : "FULL (--enable-text-edits)"))
         << "\n"
         << "Czech target: first Czech keyboard in order"
         << (layoutBackend.czHkl().has_value() ? " (detected)" : " (NOT FOUND)")
@@ -1034,23 +1032,25 @@ int main(int argc, char **argv) {
                           "Live read-only Shadow Mode attached to Umbriel + evdev keyboards");
     options.add_options()(
         "auto-umbriel",
-        "Live Auto Mode on Umbriel/Wayland (layout-only by default; pass --enable-text-edits or "
-        "--only-mismatch to rewrite text)");
+        "Live Auto Mode on Umbriel/Wayland (physical-mismatch edits by default; --layout-only or "
+        "--enable-text-edits)");
     options.add_options()("no-switch",
                           "Disable automatic layout switching in --auto-umbriel / --auto-windows");
     options.add_options()(
-        "enable-text-edits",
-        "Enable text rewriting/diacritics correction in --auto-umbriel / --auto-windows (disabled "
-        "by default; layout-only)");
+        "layout-only",
+        "Disable all text rewriting in --auto-umbriel / --auto-windows (layout switching only)");
     options.add_options()(
         "only-mismatch",
-        "Enable text rewriting only for physical layout mismatches (skip plain ASCII diacritics)");
+        "Rewrite only physical layout mismatches (default in auto modes; skip plain ASCII "
+        "diacritics)");
+    options.add_options()("enable-text-edits",
+                          "Enable full text rewriting including plain ASCII Czech diacritics");
     options.add_options()("shadow-windows",
                           "Live read-only Shadow Mode on Windows (WH_KEYBOARD_LL hook)");
     options.add_options()(
         "auto-windows",
-        "Live Auto Mode on Windows (layout-only by default; pass --enable-text-edits or "
-        "--only-mismatch to rewrite text)");
+        "Live Auto Mode on Windows (physical-mismatch edits by default; --layout-only or "
+        "--enable-text-edits)");
     options.add_options()("tray", "Hide console window and run with a Windows system tray icon");
     options.add_options()("json",
                           "Emit decision events as JSON lines (for live shadow/auto modes)");
@@ -1068,6 +1068,7 @@ int main(int argc, char **argv) {
     const bool autoWindows = result.contains("auto-windows");
     const bool enableTray = result.contains("tray");
     const bool noSwitch = result.contains("no-switch");
+    const bool layoutOnly = result.contains("layout-only");
     const bool enableTextEdits = result.contains("enable-text-edits");
     const bool onlyMismatch = result.contains("only-mismatch");
     const bool jsonMode = result.contains("json");
@@ -1083,14 +1084,18 @@ int main(int argc, char **argv) {
     const bool autoWindows = result.count("auto-windows") > 0;
     const bool enableTray = result.count("tray") > 0;
     const bool noSwitch = result.count("no-switch") > 0;
+    const bool layoutOnly = result.count("layout-only") > 0;
     const bool enableTextEdits = result.count("enable-text-edits") > 0;
     const bool onlyMismatch = result.count("only-mismatch") > 0;
     const bool jsonMode = result.count("json") > 0;
 #endif
 
-    const TextEditsMode textEditsMode =
-        onlyMismatch ? TextEditsMode::OnlyMismatch
-                     : (enableTextEdits ? TextEditsMode::All : TextEditsMode::Disabled);
+    const protocol::TextCorrectionMode textCorrection =
+        layoutOnly
+            ? protocol::TextCorrectionMode::Off
+            : (onlyMismatch ? protocol::TextCorrectionMode::MismatchOnly
+                            : (enableTextEdits ? protocol::TextCorrectionMode::Full
+                                               : protocol::TextCorrectionMode::MismatchOnly));
 
     if (showHelp) {
       std::cout << options.help() << '\n';
@@ -1103,7 +1108,7 @@ int main(int argc, char **argv) {
       cfg.mode = (autoUmbriel || autoWindows) ? protocol::OperationMode::Auto
                                               : protocol::OperationMode::Shadow;
       cfg.offlineOnly = true;
-      cfg.layoutOnly = (textEditsMode == TextEditsMode::Disabled);
+      cfg.textCorrection = textCorrection;
       cfg.enLayout = "us";
       cfg.czLayoutProfile = "czenglish";
       cfg.persistentBlockedApps = {"org.keepassxc.KeePassXC", "bitwarden", "1password"};
@@ -1143,7 +1148,7 @@ int main(int argc, char **argv) {
 
       if (autoWindows) {
         return runAutoWindows(fsm, loaded.lexiconEntries, loaded.dictSource, noSwitch,
-                              textEditsMode, jsonMode, enableTray);
+                              textCorrection, jsonMode, enableTray);
       }
       if (shadowWindows) {
         return runShadowWindows(fsm, loaded.lexiconEntries, loaded.dictSource, jsonMode,
@@ -1151,7 +1156,7 @@ int main(int argc, char **argv) {
       }
       if (autoUmbriel) {
         return runAutoUmbriel(fsm, layoutMap, loaded.lexiconEntries, loaded.dictSource, noSwitch,
-                              textEditsMode, jsonMode);
+                              textCorrection, jsonMode);
       }
       if (shadowUmbriel) {
         return runShadowUmbriel(fsm, layoutMap, loaded.lexiconEntries, loaded.dictSource, jsonMode);

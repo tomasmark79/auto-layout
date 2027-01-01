@@ -1,7 +1,7 @@
 {
   "mode": "shadow",
   "offline_only": true,
-  "layout_only": true,
+  "text_correction": "mismatch_only",
   "en_layout": "us",
   "cz_layout_profile": "czenglish",
   "pause_default_minutes": 10,

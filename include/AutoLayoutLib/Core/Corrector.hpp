@@ -25,12 +25,15 @@ namespace autolayout::core {
   };
 
   /// Executes Phase 2 corrections in strict safe order:
-  ///   1) atomically replace token + delimiter (abort on race; skipped when
-  ///      fsm.config().layoutOnly is true),
+  ///   1) atomically replace token + delimiter (abort on race; gated by
+  ///      fsm.config().textCorrection: Off / MismatchOnly / Full),
   ///   2) only then switch active keyboard layout,
   ///   3) arm single-step UndoWindow.
   class ReverseCorrector {
   public:
+    [[nodiscard]] static bool
+        isPhysicalMismatchDecision(const protocol::DecisionEvent &decision) noexcept;
+
     [[nodiscard]] CorrectionOutcome applyDecision(CoreFsm &fsm,
                                                   const protocol::DecisionEvent &decision,
                                                   adapters::ITextInjector &injector,

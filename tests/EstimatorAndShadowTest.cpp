@@ -558,3 +558,23 @@ TEST(EstimatorAndShadowTest, PreventsFalseEnWordEditsAndBilingualCzeToUsSwitches
     EXPECT_EQ(r.targetLayout, "cze") << "Unexpected targetLayout for: " << word;
   }
 }
+
+TEST(EstimatorAndShadowTest, TwoPlainCzechWordsOnUsSwitchToCzeAt085Confidence) {
+  auto est = loadAssetEstimator();
+  DaemonConfig cfg;
+  cfg.mode = OperationMode::Auto;
+  CoreFsm fsm(cfg, std::move(est));
+  fsm.onFocusChanged({"notes", "Notes", ContentPurpose::Normal});
+  fsm.onLayoutChanged("us");
+
+  const auto decisions = feedWords(fsm, {"ahoj", "jsem"});
+  ASSERT_EQ(decisions.size(), 2U);
+  EXPECT_EQ(decisions[0].token, "ahoj");
+  EXPECT_EQ(decisions[0].targetLayout, "us");
+  EXPECT_FALSE(decisions[0].plannedEdit.has_value());
+
+  EXPECT_EQ(decisions[1].token, "jsem");
+  EXPECT_EQ(decisions[1].targetLayout, "cze");
+  EXPECT_GE(decisions[1].confidence, 0.85);
+  EXPECT_FALSE(decisions[1].plannedEdit.has_value());
+}

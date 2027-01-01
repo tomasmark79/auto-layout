@@ -16,6 +16,12 @@ namespace autolayout::protocol {
     Auto,
   };
 
+  enum class TextCorrectionMode {
+    Off,
+    MismatchOnly,
+    Full,
+  };
+
   enum class Language {
     Unknown,
     En,
@@ -96,7 +102,7 @@ namespace autolayout::protocol {
   struct DaemonConfig {
     OperationMode mode{OperationMode::Shadow};
     bool offlineOnly{true};
-    bool layoutOnly{true};
+    TextCorrectionMode textCorrection{TextCorrectionMode::MismatchOnly};
     std::string enLayout{"us"};
     std::string czLayoutProfile{"czenglish"};
     std::uint32_t pauseDefaultMinutes{10};
@@ -142,6 +148,7 @@ namespace autolayout::protocol {
 
   // String conversions
   [[nodiscard]] std::string_view toString(OperationMode mode) noexcept;
+  [[nodiscard]] std::string_view toString(TextCorrectionMode mode) noexcept;
   [[nodiscard]] std::string_view toString(Language lang) noexcept;
   [[nodiscard]] std::string_view toString(ContentPurpose purpose) noexcept;
   [[nodiscard]] std::string_view toString(GuardVerdict verdict) noexcept;
@@ -152,6 +159,9 @@ namespace autolayout::protocol {
   // nlohmann::json ADL serialization hooks
   void to_json(nlohmann::json &j, const OperationMode &v);
   void from_json(const nlohmann::json &j, OperationMode &v);
+
+  void to_json(nlohmann::json &j, const TextCorrectionMode &v);
+  void from_json(const nlohmann::json &j, TextCorrectionMode &v);
 
   void to_json(nlohmann::json &j, const Language &v);
   void from_json(const nlohmann::json &j, Language &v);

@@ -85,7 +85,7 @@ TEST(ProtocolContractsTest, LoadsDefaultAssets) {
   const auto cfg = cfgJson.get<DaemonConfig>();
   EXPECT_EQ(cfg.mode, OperationMode::Shadow);
   EXPECT_TRUE(cfg.offlineOnly);
-  EXPECT_TRUE(cfg.layoutOnly);
+  EXPECT_EQ(cfg.textCorrection, TextCorrectionMode::MismatchOnly);
   EXPECT_EQ(cfg.enLayout, "us");
   EXPECT_EQ(cfg.czLayoutProfile, "czenglish");
   EXPECT_FALSE(cfg.externalProviderEnabled);
@@ -93,15 +93,21 @@ TEST(ProtocolContractsTest, LoadsDefaultAssets) {
   EXPECT_EQ(cfg.maxEgressContextWords, 6U);
   EXPECT_FALSE(cfg.persistentBlockedApps.empty());
 
-  DaemonConfig textEditsCfg = cfg;
-  textEditsCfg.layoutOnly = false;
-  const nlohmann::json roundTripJson = textEditsCfg;
-  EXPECT_FALSE(roundTripJson.at("layout_only").get<bool>());
-  EXPECT_FALSE(roundTripJson.get<DaemonConfig>().layoutOnly);
+  for (const auto &[mode, expectedStr] : std::vector<std::pair<TextCorrectionMode, std::string>>{
+           {TextCorrectionMode::Off, "off"},
+           {TextCorrectionMode::MismatchOnly, "mismatch_only"},
+           {TextCorrectionMode::Full, "full"},
+       }) {
+    DaemonConfig modeCfg = cfg;
+    modeCfg.textCorrection = mode;
+    const nlohmann::json roundTripJson = modeCfg;
+    EXPECT_EQ(roundTripJson.at("text_correction").get<std::string>(), expectedStr);
+    EXPECT_EQ(roundTripJson.get<DaemonConfig>().textCorrection, mode);
+  }
 
   nlohmann::json missingFieldJson = cfgJson;
-  missingFieldJson.erase("layout_only");
-  EXPECT_TRUE(missingFieldJson.get<DaemonConfig>().layoutOnly);
+  missingFieldJson.erase("text_correction");
+  EXPECT_EQ(missingFieldJson.get<DaemonConfig>().textCorrection, TextCorrectionMode::MismatchOnly);
 
   const auto layoutJson = readJsonAsset("assets/layouts/czenglish.json");
   const auto profile = layoutJson.get<LayoutProfile>();

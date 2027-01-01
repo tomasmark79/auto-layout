@@ -20,6 +20,16 @@ namespace autolayout::core {
 
   } // namespace
 
+  bool ReverseCorrector::isPhysicalMismatchDecision(
+      const protocol::DecisionEvent &decision) noexcept {
+    for (const auto &reason : decision.reasonFeatures) {
+      if (reason == "czenglish_us_remap" || reason == "cze_numeric_mismatch") {
+        return true;
+      }
+    }
+    return false;
+  }
+
   CorrectionOutcome ReverseCorrector::applyDecision(CoreFsm &fsm,
                                                     const protocol::DecisionEvent &decision,
                                                     adapters::ITextInjector &injector,
@@ -36,7 +46,14 @@ namespace autolayout::core {
       return outcome;
     }
 
-    const bool allowEdit = !fsm.config().layoutOnly;
+    bool allowEdit = false;
+    switch (fsm.config().textCorrection) {
+    case protocol::TextCorrectionMode::Off: allowEdit = false; break;
+    case protocol::TextCorrectionMode::MismatchOnly:
+      allowEdit = isPhysicalMismatchDecision(decision);
+      break;
+    case protocol::TextCorrectionMode::Full: allowEdit = true; break;
+    }
     const bool needsEdit =
         allowEdit && decision.plannedEdit.has_value() && *decision.plannedEdit != decision.token;
     const bool needsSwitch =

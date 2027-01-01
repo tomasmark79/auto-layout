@@ -87,15 +87,18 @@ printf 'Jsem 6lut7 kon94ek.\n' \
 # Live read-only Shadow Mode attached to Umbriel/Wayland
 ./build/builddir-debug/auto-layout --shadow-umbriel
 
-# Live Auto Mode on Umbriel/Wayland (layout-only by default; no text rewriting)
+# Live Auto Mode on Umbriel/Wayland (fixes physical layout mismatches like d2kuji -> děkuji
+# and switches layout by default; does not add diacritics to plain ASCII)
 ./build/builddir-debug/auto-layout --auto-umbriel
 
-# Opt-in text rewriting (diacritics + physical mismatch), or mismatch-only
-./build/builddir-debug/auto-layout --auto-umbriel --enable-text-edits
-./build/builddir-debug/auto-layout --auto-umbriel --only-mismatch
+# Layout switching only (disable all text rewriting)
+./build/builddir-debug/auto-layout --auto-umbriel --layout-only
 
-# Disable automatic layout switching (combine with --enable-text-edits / --only-mismatch)
-./build/builddir-debug/auto-layout --auto-umbriel --enable-text-edits --no-switch
+# Full text rewriting (physical mismatches + plain ASCII Czech diacritics)
+./build/builddir-debug/auto-layout --auto-umbriel --enable-text-edits
+
+# Rewrite mismatches only, without switching layout
+./build/builddir-debug/auto-layout --auto-umbriel --no-switch
 
 # Build the Windows NSIS installer (bundles auto-layout.exe + assets + offline dicts)
 nix develop ./nix#windows --command make package-windows-installer

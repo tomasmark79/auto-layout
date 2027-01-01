@@ -29,6 +29,15 @@ namespace autolayout::protocol {
     return "shadow";
   }
 
+  std::string_view toString(TextCorrectionMode mode) noexcept {
+    switch (mode) {
+    case TextCorrectionMode::Off: return "off";
+    case TextCorrectionMode::MismatchOnly: return "mismatch_only";
+    case TextCorrectionMode::Full: return "full";
+    }
+    return "mismatch_only";
+  }
+
   std::string_view toString(Language lang) noexcept {
     switch (lang) {
     case Language::Unknown: return "unknown";
@@ -104,6 +113,16 @@ namespace autolayout::protocol {
                                   {"assist", OperationMode::Assist},
                                   {"auto", OperationMode::Auto}},
                                  "OperationMode");
+  }
+
+  void to_json(nlohmann::json &j, const TextCorrectionMode &v) { j = toString(v); }
+
+  void from_json(const nlohmann::json &j, TextCorrectionMode &v) {
+    v = parseEnum<TextCorrectionMode>(j.get<std::string>(),
+                                      {{"off", TextCorrectionMode::Off},
+                                       {"mismatch_only", TextCorrectionMode::MismatchOnly},
+                                       {"full", TextCorrectionMode::Full}},
+                                      "TextCorrectionMode");
   }
 
   void to_json(nlohmann::json &j, const Language &v) { j = toString(v); }
@@ -239,7 +258,7 @@ namespace autolayout::protocol {
     j = nlohmann::json{
         {"mode", v.mode},
         {"offline_only", v.offlineOnly},
-        {"layout_only", v.layoutOnly},
+        {"text_correction", v.textCorrection},
         {"en_layout", v.enLayout},
         {"cz_layout_profile", v.czLayoutProfile},
         {"pause_default_minutes", v.pauseDefaultMinutes},
@@ -253,7 +272,7 @@ namespace autolayout::protocol {
   void from_json(const nlohmann::json &j, DaemonConfig &v) {
     v.mode = j.value("mode", OperationMode::Shadow);
     v.offlineOnly = j.value("offline_only", true);
-    v.layoutOnly = j.value("layout_only", true);
+    v.textCorrection = j.value("text_correction", TextCorrectionMode::MismatchOnly);
     v.enLayout = j.value("en_layout", "us");
     v.czLayoutProfile = j.value("cz_layout_profile", "czenglish");
     v.pauseDefaultMinutes = j.value("pause_default_minutes", std::uint32_t{10});
