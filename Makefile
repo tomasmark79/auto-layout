@@ -5,7 +5,7 @@ ARCHS := native aarch64 windows wasm
 BUILD_TYPES := debug release debugoptimized minsize
 
 .PHONY: help build debug build-clang debug-clang all everything test test-verbose test-sanitizers clean clean-packages dev format format-check check doxygen \
-	cross-aarch64 cross-windows cross-wasm cross-all \
+	cross-aarch64 cross-windows cross-wasm cross-all bump-version bump-minor \
 	install nix-build pin-shells package-native package-aarch64 package-windows package-wasm package-all packages bundle-deps \
 	build-all-buildtypes build-all-arch-buildtypes package-all-buildtypes package-all-arch-buildtypes \
 	quick rebuild $(addprefix build-,$(foreach a,$(ARCHS),$(addprefix $(a)-,$(BUILD_TYPES)))) \
@@ -45,6 +45,8 @@ help:
 	@echo "Development:"
 	@echo "  make dev            - Enter development shell"
 	@echo "  make nix-build      - Build Nix package (nix build ./nix#auto-layout)"
+	@echo "  make bump-version   - Increment patch version in VERSION"
+	@echo "  make bump-minor     - Increment minor version in VERSION"
 	@echo "  make pin-shells     - Pin all Nix dev shells as GC roots (prevents re-download)"
 	@echo "  make install        - Install to system"
 	@echo "  make packages       - Build all packages"
@@ -136,7 +138,15 @@ cross-aarch64:
 cross-windows:
 	@./scripts/solution-controller.sh both "Build" windows release
 
-package-windows-installer: cross-windows
+bump-version:
+	@./scripts/bump-version.sh patch
+
+bump-minor:
+	@./scripts/bump-version.sh minor
+
+package-windows-installer:
+	@if [ -z "$$CI" ] && [ -z "$$NO_BUMP" ] && [ -z "$$APP_VERSION" ]; then ./scripts/bump-version.sh patch; fi
+	@$(MAKE) cross-windows
 	@./scripts/build-windows-installer.sh
 
 cross-wasm:

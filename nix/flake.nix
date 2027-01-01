@@ -44,7 +44,7 @@
 
         projectPackage = pkgs.stdenv.mkDerivation {
           pname = "auto-layout";
-          version = "0.0.1";
+          version = pkgs.lib.strings.trim (builtins.readFile ../VERSION);
 
           src = pkgs.lib.cleanSource ../.;
 

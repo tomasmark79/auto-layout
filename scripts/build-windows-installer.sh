@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_VERSION="${APP_VERSION:-$(grep -m1 "version:" "$PROJECT_ROOT/meson.build" | sed -E "s/.*version: *'([^']+)'.*/\1/")}"
+APP_VERSION="${APP_VERSION:-$(tr -d '[:space:]' < "$PROJECT_ROOT/VERSION")}"
 EXE_PATH="$PROJECT_ROOT/build/builddir-windows-release/auto-layout.exe"
 PKG_ROOT="$PROJECT_ROOT/build/package-windows-installer"
 STAGE_DIR="$PKG_ROOT/stage"
@@ -33,6 +33,8 @@ if ! command -v makensis >/dev/null 2>&1; then
   echo "Error: makensis not found. Enter 'nix develop ./nix#windows' first." >&2
   exit 1
 fi
+
+rm -f "$PROJECT_ROOT"/build/AutoLayout-*-Setup.exe
 
 makensis \
   "-DAPP_VERSION=$APP_VERSION" \

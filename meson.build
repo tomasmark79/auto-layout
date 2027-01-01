@@ -2,7 +2,7 @@
 # MIT License Copyright (c) 2024-2026 Tomáš Mark
 
 project('auto-layout', 'cpp',
-  version: '0.0.1',
+  version: files('VERSION'),
   license: 'MIT',
   default_options: [
     'cpp_std=c++20',
