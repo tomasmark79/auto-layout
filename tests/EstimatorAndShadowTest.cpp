@@ -106,13 +106,14 @@ TEST(EstimatorAndShadowTest, CzeNumericMismatchOnCze) {
   EXPECT_EQ(r2.targetLayout, "us");
   EXPECT_TRUE(r2.shouldSwitchLayout);
 
-  // Single Czech diacritic letters (e.g. from incomplete typing or buffer split) must never
-  // be rewritten to digits or trigger a cze->us switch.
-  for (const auto *single : {"í", "á", "č", "ř", "š", "ž", "ě", "é", "ý", "ť", "ú", "ů"}) {
-    const auto rSingle = est.evaluate(single, {}, "cze", Language::Cz);
-    EXPECT_FALSE(rSingle.plannedEdit.has_value()) << "Unexpected edit for: " << single;
-    EXPECT_FALSE(rSingle.shouldSwitchLayout) << "Unexpected switch for: " << single;
-    EXPECT_EQ(rSingle.targetLayout, "cze") << "Unexpected target layout for: " << single;
+  // Single Czech diacritic letters and 2-char top-row endings (e.g. from incomplete typing or
+  // buffer split like "největ|ší") must never be rewritten to digits or trigger a cze->us switch.
+  for (const auto *fragment : {"í", "á", "č", "ř", "š", "ž", "ě", "é", "ý", "ť", "ú", "ů", "ší",
+                               "čí", "ří", "ží", "áš", "íš", "ěš"}) {
+    const auto rFrag = est.evaluate(fragment, {}, "cze", Language::Cz);
+    EXPECT_FALSE(rFrag.plannedEdit.has_value()) << "Unexpected edit for: " << fragment;
+    EXPECT_FALSE(rFrag.shouldSwitchLayout) << "Unexpected switch for: " << fragment;
+    EXPECT_EQ(rFrag.targetLayout, "cze") << "Unexpected target layout for: " << fragment;
   }
 }
 

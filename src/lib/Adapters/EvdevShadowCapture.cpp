@@ -86,6 +86,22 @@ namespace autolayout::adapters {
       default: return {};
       }
     }
+
+    std::string toUpperCzDiacritic(std::string_view lower) {
+      if (lower == "ď") {
+        return "Ď";
+      }
+      if (lower == "ň") {
+        return "Ň";
+      }
+      if (lower == "ó") {
+        return "Ó";
+      }
+      if (lower == "ť") {
+        return "Ť";
+      }
+      return std::string(lower);
+    }
 #endif
 
   } // namespace
@@ -119,22 +135,41 @@ namespace autolayout::adapters {
     return paths;
   }
 
-  std::string EvdevShadowCapture::translateKeyCode(int code, bool shift) const {
+  std::string EvdevShadowCapture::translateKeyCode(int code, bool shift, bool rightAlt,
+                                                   bool *outUsedRalt) const {
+    if (outUsedRalt != nullptr) {
+      *outUsedRalt = false;
+    }
 #if !defined(__linux__)
     (void)code;
     (void)shift;
+    (void)rightAlt;
     return {};
 #else
-    const std::string us = usBaseCharForKeyCode(code, shift);
-    if (us.empty()) {
-      return {};
-    }
     std::string layout;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       layout = activeLayout_;
     }
-    if (layout == layoutMap_.profile().xkbLayout && !shift) {
+    const bool isCzLayout = (layout == layoutMap_.profile().xkbLayout);
+    if (rightAlt && isCzLayout) {
+      const std::string lowerUs = usBaseCharForKeyCode(code, false);
+      if (!lowerUs.empty()) {
+        const auto &raltMap = layoutMap_.profile().raltDiacritics;
+        if (const auto it = raltMap.find(lowerUs); it != raltMap.end()) {
+          if (outUsedRalt != nullptr) {
+            *outUsedRalt = true;
+          }
+          return shift ? toUpperCzDiacritic(it->second) : it->second;
+        }
+      }
+    }
+
+    const std::string us = usBaseCharForKeyCode(code, shift);
+    if (us.empty()) {
+      return {};
+    }
+    if (isCzLayout && !shift) {
       return layoutMap_.mapUsToLocal(us);
     }
     return us;
@@ -441,7 +476,10 @@ namespace autolayout::adapters {
             } else if (ev.code == KEY_TAB) {
               ks.utf8 = "\t";
             } else {
-              ks.utf8 = translateKeyCode(ev.code, ks.shift);
+              bool usedRalt = false;
+              ks.utf8 = translateKeyCode(ev.code, ks.shift,
+                                         rightAlt && !leftAlt && !ks.ctrl && !ks.super, &usedRalt);
+              ks.alt = leftAlt || (rightAlt && !usedRalt);
             }
 
             KeyCallback cb;

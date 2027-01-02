@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #if defined(__linux__)
+#include <linux/input.h>
 #include <poll.h>
 #endif
 
@@ -344,5 +345,30 @@ TEST(CorrectorTest, EvdevFatalReventsDetection) {
   EXPECT_TRUE(EvdevShadowCapture::isFatalPollRevents(POLLIN | POLLERR));
 #else
   GTEST_SKIP() << "Linux-only poll revents test";
+#endif
+}
+
+TEST(CorrectorTest, EvdevRightAltDiacriticsTranslation) {
+#if defined(__linux__)
+  EvdevShadowCapture capture(LayoutMap(LayoutMap::makeCzenglishProfile()));
+  capture.setActiveLayout("cze");
+
+  bool usedRalt = false;
+  EXPECT_EQ(capture.translateKeyCode(KEY_T, false, true, &usedRalt), "ť");
+  EXPECT_TRUE(usedRalt);
+  EXPECT_EQ(capture.translateKeyCode(KEY_D, false, true, &usedRalt), "ď");
+  EXPECT_TRUE(usedRalt);
+  EXPECT_EQ(capture.translateKeyCode(KEY_N, false, true, &usedRalt), "ň");
+  EXPECT_TRUE(usedRalt);
+  EXPECT_EQ(capture.translateKeyCode(KEY_O, false, true, &usedRalt), "ó");
+  EXPECT_TRUE(usedRalt);
+  EXPECT_EQ(capture.translateKeyCode(KEY_T, true, true, &usedRalt), "Ť");
+  EXPECT_TRUE(usedRalt);
+
+  capture.setActiveLayout("us");
+  EXPECT_EQ(capture.translateKeyCode(KEY_T, false, true, &usedRalt), "t");
+  EXPECT_FALSE(usedRalt);
+#else
+  GTEST_SKIP() << "Linux-only evdev RightAlt test";
 #endif
 }

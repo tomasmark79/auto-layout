@@ -28,6 +28,8 @@ namespace autolayout::adapters {
 
     void setActiveLayout(std::string_view xkbLayout);
     [[nodiscard]] std::vector<std::string> openedDevices() const;
+    [[nodiscard]] std::string translateKeyCode(int code, bool shift, bool rightAlt = false,
+                                               bool *outUsedRalt = nullptr) const;
 
     bool start() override;
     void stop() override;
@@ -45,7 +47,6 @@ namespace autolayout::adapters {
 
     void runLoop();
     void rescanDevicesLocked(bool logChanges);
-    [[nodiscard]] std::string translateKeyCode(int code, bool shift) const;
 
     core::LayoutMap layoutMap_;
     mutable std::mutex mutex_;
